@@ -34,9 +34,9 @@ export default function CashRegister() {
   const collectionOrderId = new URLSearchParams(location.search).get('orderId');
   const navigate = useNavigate();
   const { user } = useAuth();
-  const canPayOrder = (user?.role === 'admin' || user?.role === 'קופאי') && validOrderId(user?.id);
-  const canPayPhysical = Boolean(user?.role) && validOrderId(user?.id);
-  const canUseLegacyManualSale = ['admin', 'קופאי', 'אחמ"ש'].includes(user?.role);
+  const canPayOrder = ['admin', 'cashier', 'קופאי'].includes(user?.role) && validOrderId(user?.id);
+  const canPayPhysical = ['admin', 'cashier', 'קופאי'].includes(user?.role) && validOrderId(user?.id);
+  const canUseLegacyManualSale = ['admin', 'cashier', 'קופאי'].includes(user?.role);
   const [activities, setActivities] = useState([]);
   const [products, setProducts] = useState([]);
   const [catalogTab, setCatalogTab] = useState('service');
@@ -181,7 +181,10 @@ export default function CashRegister() {
       toast.error('אמצעי תשלום זה אינו זמין לתפקיד זה');
       return;
     }
-    if (manualSaleSubmitted.current) return;
+    if (manualSaleSubmitted.current) {
+      toast.error('מצב התשלום הקודם דורש בדיקה לפני ניסיון נוסף.');
+      return;
+    }
     manualSaleSubmitted.current = true;
     setManualSaleSaving(true);
     if (linkedOrder?.id) {
@@ -218,7 +221,6 @@ export default function CashRegister() {
       setScreen('receipt');
     } catch {
       toast.error('תוצאת שמירת התשלום אינה ודאית. יש לבדוק את דוח המכירות והנהלת החשבונות לפני ניסיון נוסף.');
-      manualSaleSubmitted.current = false;
     } finally { setManualSaleSaving(false); }
   };
 

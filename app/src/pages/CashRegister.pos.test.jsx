@@ -28,6 +28,12 @@ beforeEach(()=>state.availability.mockImplementation(async()=>({visible:true,rea
   route:import.meta.env.VITE_PELECARD_PHYSICAL_DIRECT_ENABLED==='true'?'direct':'hosted'})));
 afterEach(()=>{cleanup();state.navigate.mockReset();state.start.mockReset();state.physical.mockReset();state.direct.mockReset();state.availability.mockReset();state.role='admin';vi.unstubAllEnvs();sessionStorage.clear();localStorage.clear()});
 describe('Cash Register hosted routes',()=>{
+  test('the backend cashier role can use hosted POS checkout',async()=>{
+    state.role='cashier';
+    render(<CashRegister/>);await screen.findByText('add service');fireEvent.click(screen.getByText('add service'));
+    fireEvent.click(screen.getByText('checkout'));
+    expect(screen.getByText('Pelecard')).toBeEnabled();
+  });
   test('all existing cashiers can select physical method while dispatch is off',async()=>{
     vi.stubEnv('VITE_PELECARD_PHYSICAL_ENABLED','true');
     vi.stubEnv('VITE_PELECARD_PHYSICAL_DIRECT_ENABLED','true');
@@ -50,13 +56,13 @@ describe('Cash Register hosted routes',()=>{
     fireEvent.click(screen.getByText('Physical'));
     expect(state.direct).not.toHaveBeenCalled();
   });
-  test.each(['אחמ"ש','instructor'])('%s can select physical checkout without gaining standalone digital access',async role=>{
+  test.each(['אחמ"ש','מדריך'])('%s cannot select standalone physical or digital checkout',async role=>{
     vi.stubEnv('VITE_PELECARD_PHYSICAL_ENABLED','true');
     vi.stubEnv('VITE_PELECARD_PHYSICAL_DIRECT_ENABLED','true');
     state.role=role;
     render(<CashRegister/>);await screen.findByText('add service');fireEvent.click(screen.getByText('add service'));
     fireEvent.click(screen.getByText('checkout'));
-    expect(await screen.findByText('Physical')).toBeEnabled();
+    expect(screen.queryByText('Physical')).not.toBeInTheDocument();
     expect(screen.getByText('Pelecard')).toBeDisabled();
   });
   test('unaccepted physical route is shown disabled while standalone digital remains available',async()=>{

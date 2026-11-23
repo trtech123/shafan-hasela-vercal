@@ -35,6 +35,8 @@ test('a failed accounting collection never shows a paid receipt or a fabricated 
   await waitFor(() => expect(failure.toast).toHaveBeenCalledWith(expect.stringContaining('אינה ודאית')));
   expect(screen.queryByText('receipt shown')).not.toBeInTheDocument();
   expect(failure.insert).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('pay cash'));
+  expect(failure.invoke).toHaveBeenCalledTimes(2);
 });
 
 test('two rapid confirmations of one cash checkout submit one idempotent collection', async () => {
