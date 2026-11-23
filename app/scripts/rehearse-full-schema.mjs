@@ -609,6 +609,34 @@ try {
     assert.deepEqual(privileges, { user_can_reserve: false, anon_can_stage: false },
       'only the service role may use journal transitions');
   }
+  current = 'standalone cash site and uncertainty on full schema';
+  const siteProduct = '00000000-0000-4000-8000-000000000096';
+  const siteRequest = '00000000-0000-4000-8000-000000000097';
+  await db.query("INSERT INTO public.products(id,name,price,site) VALUES($1,'Test product',1,'עכו')",
+    [siteProduct]);
+  const siteCart = JSON.stringify([{ kind: 'product', id: siteProduct, qty: 1 }]);
+  const siteBilling = JSON.stringify({ kind: 'person', name: 'Test Customer',
+    identity: '123456782', email: 'test@example.invalid' });
+  const collectSite = `SELECT public.record_payper_noncard_sale($1,$2,'cash',$3,NULL,NULL,
+    $4,'invoice-receipt',NULL,100) AS result`;
+  const siteSale = (await db.query(collectSite, [cashier, siteRequest, siteCart, siteBilling])).rows[0].result;
+  assert.equal(siteSale.created, true);
+  assert.deepEqual((await db.query(`SELECT p.pos_site AS payment_site,s.pos_site AS sale_site,
+    l.source_facts->>'site' AS document_site
+    FROM public.payment_transactions p JOIN public.sales s ON s.id=p.sale_id
+    JOIN public.payper_document_ledger l ON l.payment_id=p.id WHERE p.id=$1`,
+  [siteSale.paymentId])).rows[0], { payment_site: 'עכו', sale_site: 'עכו', document_site: 'עכו' });
+  assert.equal((await db.query(collectSite, [cashier, siteRequest, siteCart, siteBilling])).rows[0].result.created,
+    false, 'the original request key returns the same sale');
+  let secondCashBlocked = false;
+  try {
+    await db.query(collectSite, [cashier, '00000000-0000-4000-8000-000000000098',
+      siteCart, siteBilling]);
+  } catch (error) { secondCashBlocked = /standalone_document_unresolved/.test(error.message); }
+  assert.equal(secondCashBlocked, true, 'unresolved Payper issuance blocks a new standalone collection');
+  current = 'read-only standalone Production preflight query compatibility';
+  await db.exec(await readFile(new URL('../../scripts/payments/standalone-pos-site-preflight.sql',
+    import.meta.url), 'utf8'));
   const installed = (await db.query(`SELECT count(*)::int AS tables FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
     WHERE n.nspname='public' AND c.relkind='r'`)).rows[0].tables;
   const functions = (await db.query(`SELECT count(*)::int AS functions FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
