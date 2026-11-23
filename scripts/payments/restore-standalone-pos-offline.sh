@@ -51,9 +51,9 @@ echo "balance|payment|sale|invoice|anon denial|valid foreign keys: $checks"
 test "$checks" = 't|t|t|t|t|t'
 echo 'PASS: financial links, balance, table permissions, RLS and triggers match the expected backup'
 
-# Replay the already-deployed sale-source security patch, then rehearse only
-# the two proposed POS migrations on the restored Production data.
-for migration in /security.sql /uncertainty.sql /site.sql; do
+# Replay the post-backup sale-source security patch and current Production
+# source's customer classification, then rehearse the two proposed POS migrations.
+for migration in /security.sql /customer.sql /uncertainty.sql /site.sql; do
   if ! psql -d shafan_restore -v ON_ERROR_STOP=1 -f "$migration" >>/work/migrations.log 2>&1; then
     echo "FAIL: offline migration rehearsal at $migration"
     grep -m 2 -E '^psql:.*ERROR:|^ERROR:' /work/migrations.log || true
@@ -71,12 +71,15 @@ post=$(psql -d shafan_restore -At -v ON_ERROR_STOP=1 -c "SELECT
   NOT has_table_privilege('authenticated','public.sales','INSERT'),
   NOT has_function_privilege('authenticated',
     'public.complete_manual_order_payment(uuid,text,uuid,jsonb)','EXECUTE'),
+  (SELECT count(*) FROM information_schema.columns WHERE table_schema='public'
+    AND ((table_name='customers' AND column_name='customer_type')
+      OR (table_name='customer_snapshots' AND column_name='customer_type'))),
   (SELECT count(*) FROM pg_trigger WHERE tgname IN
     ('guard_standalone_noncard_uncertainty','freeze_standalone_payment_site',
      'copy_standalone_sale_site','copy_standalone_payper_site',
      'zz_protect_standalone_payment_site','zz_protect_standalone_sale_site')
      AND tgenabled='O');")
-echo "orders|sales|payments|Payper|old sale sites|old payment sites|sale grant closed|RPC closed|new triggers: $post"
-test "$post" = '32|43|30|11|0|0|t|t|6'
+echo "orders|sales|payments|Payper|old sale sites|old payment sites|sale grant closed|RPC closed|customer columns|new triggers: $post"
+test "$post" = '32|43|30|11|0|0|t|t|2|6'
 echo 'PASS: real-backup migrations applied offline; historical financial rows unchanged'
 pg_ctl -D /work/data stop -m immediate >/dev/null 2>&1

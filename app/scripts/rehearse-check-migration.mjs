@@ -5,8 +5,8 @@ const { PGlite } = await import(process.env.PGLITE_MODULE_URL || '@electric-sql/
 import { buildNoncardPayperRequest, dispatchNoncardPayper } from '../../supabase/functions/_shared/payper/noncard.ts';
 
 const root = new URL('../../supabase/migrations/202611150001_payper_check_payments.sql', import.meta.url);
-const uncertaintyGuard = new URL('../../supabase/migrations/202611230006_standalone_noncard_uncertainty_guard.sql', import.meta.url);
-const verifiedSite = new URL('../../supabase/migrations/202611230007_standalone_pos_verified_site.sql', import.meta.url);
+const uncertaintyGuard = new URL('../../supabase/migrations/202611230007_standalone_noncard_uncertainty_guard.sql', import.meta.url);
+const verifiedSite = new URL('../../supabase/migrations/202611230008_standalone_pos_verified_site.sql', import.meta.url);
 const db = new PGlite();
 let phase = 'schema fixture';
 const id = n => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;

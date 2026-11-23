@@ -1,5 +1,17 @@
--- Production preflight for migrations 202611230006 and 202611230007.
+-- Production preflight for POS migrations 202611230007 and 202611230008.
 -- SELECT only. Do not run the migrations based on an incomplete result.
+
+SELECT 'current_customer_migration' AS check_name,
+  EXISTS (SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'customers'
+      AND column_name = 'customer_type') AS customer_type_column_exists,
+  EXISTS (SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'customer_snapshots'
+      AND column_name = 'customer_type') AS snapshot_type_column_exists,
+  pg_catalog.to_regprocedure('public.freeze_order_customer_type()') IS NOT NULL
+    AS customer_type_trigger_function_exists,
+  pg_catalog.to_regclass('supabase_migrations.schema_migrations') IS NOT NULL
+    AS migration_history_exists;
 
 SELECT 'objects' AS check_name,
   pg_catalog.to_regclass('public.sales') IS NOT NULL AS sales_exists,
