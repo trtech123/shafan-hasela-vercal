@@ -26,6 +26,12 @@ WHERE table_schema = 'public'
 ORDER BY table_name, column_name;
 
 SELECT 'new_objects_absent' AS check_name,
+  NOT EXISTS (SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'sales' AND column_name = 'pos_site')
+    AS sale_site_column_absent,
+  NOT EXISTS (SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'payment_transactions' AND column_name = 'pos_site')
+    AS payment_site_column_absent,
   pg_catalog.to_regprocedure('public.guard_standalone_noncard_uncertainty()') IS NULL AS guard_absent,
   pg_catalog.to_regprocedure('public.verified_standalone_product_site(jsonb)') IS NULL AS site_function_absent,
   NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger
@@ -61,3 +67,43 @@ FROM information_schema.role_table_grants
 WHERE table_schema = 'public' AND table_name = 'sales'
   AND privilege_type IN ('INSERT','UPDATE')
 ORDER BY grantee, privilege_type;
+
+SELECT 'security_and_terminal' AS check_name,
+  NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class c
+    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relname IN
+      ('sales','payment_transactions','payper_noncard_payments','payper_document_ledger',
+       'physical_payment_intents') AND NOT c.relrowsecurity) AS rls_enabled,
+  EXISTS (SELECT 1 FROM public.physical_terminal_devices
+    WHERE register_number = '004' AND model = 'CT20' AND enabled
+      AND cash_register_code = 'GENERAL') AS ct20_assignment,
+  (SELECT count(*) FROM public.physical_payment_intents
+    WHERE state IN ('reserved','dispatching','pending','uncertain','approved'))
+    AS unresolved_terminal_intents,
+  EXISTS (SELECT 1 FROM pg_catalog.pg_index i
+    JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid
+    WHERE c.relname = 'physical_one_unresolved_per_register'
+      AND i.indisunique AND i.indisvalid) AS terminal_unique_lock;
+
+SELECT 'backup_drift' AS check_name,
+  pg_catalog.clock_timestamp() AT TIME ZONE 'UTC' AS observed_utc,
+  (SELECT count(*) FROM public.orders) AS orders,
+  (SELECT count(*) FROM public.sales) AS sales,
+  (SELECT count(*) FROM public.payment_transactions) AS payments,
+  (SELECT count(*) FROM public.payper_document_ledger) AS payper_rows,
+  (SELECT count(*) FROM public.orders
+    WHERE created_at > '2026-11-23 14:12:03+00'::timestamptz
+      OR updated_at > '2026-11-23 14:12:03+00'::timestamptz)
+  + (SELECT count(*) FROM public.sales
+    WHERE created_at > '2026-11-23 14:12:03+00'::timestamptz
+      OR updated_at > '2026-11-23 14:12:03+00'::timestamptz)
+  + (SELECT count(*) FROM public.payment_transactions
+    WHERE created_at > '2026-11-23 14:12:03+00'::timestamptz
+      OR updated_at > '2026-11-23 14:12:03+00'::timestamptz)
+  + (SELECT count(*) FROM public.payper_document_ledger
+    WHERE created_at > '2026-11-23 14:12:03+00'::timestamptz
+      OR updated_at > '2026-11-23 14:12:03+00'::timestamptz)
+  + (SELECT count(*) FROM public.physical_payment_intents
+    WHERE created_at > '2026-11-23 14:12:03+00'::timestamptz
+      OR updated_at > '2026-11-23 14:12:03+00'::timestamptz)
+    AS financial_rows_changed_since_backup_start;

@@ -5,13 +5,12 @@ import {afterEach,beforeEach,describe,expect,test,vi} from 'vitest';
 
 const state=vi.hoisted(()=>({role:'admin',navigate:vi.fn(),start:vi.fn(),physical:vi.fn(),direct:vi.fn(),availability:vi.fn()}));
 const productId='11111111-1111-4111-8111-111111111111';
-const serviceId='22222222-2222-4222-8222-222222222222';
 const orderId='33333333-3333-4333-8333-333333333333';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 vi.mock('@/lib/AuthContext',()=>({useAuth:()=>({user:{role:state.role,id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'}})}));
 vi.mock('react-router-dom',()=>({useLocation:()=>({search:''}),useNavigate:()=>state.navigate}));
 vi.mock('@/api/supabaseClient',()=>({supabase:{from:table=>({select:()=>({eq:async()=>({data:table==='products'
-  ?[{id:'11111111-1111-4111-8111-111111111111',name:'Water',price:1,status:'פעיל'}]
+  ?[{id:'11111111-1111-4111-8111-111111111111',name:'Water',price:1,site:'עכו',status:'פעיל'}]
   :[{id:'22222222-2222-4222-8222-222222222222',name:'Climb',price_per_person:1,status:'פעיל'}],error:null})})})}}));
 vi.mock('@/components/cashregister/ActivityGrid',()=>({default:({activities,onAdd})=><div>{activities.map(item=><button key={item.id} onClick={()=>onAdd(item)}>add service</button>)}</div>}));
 vi.mock('@/components/cashregister/ProductGrid',()=>({default:({products,onAdd})=><div>{products.map(item=><button key={item.id} onClick={()=>onAdd(item)}>add product</button>)}</div>}));
@@ -24,13 +23,19 @@ vi.mock('@/payments/physical/client',()=>({startHostedPhysical:(...args)=>state.
   startDirectPhysical:(...args)=>state.direct(...args),getPhysicalAvailability:(...args)=>state.availability(...args)}));
 import CashRegister from './CashRegister';
 
+async function addVerifiedProduct(){
+  await screen.findByText('add service');
+  fireEvent.click(screen.getByText('מוצרים'));
+  fireEvent.click(screen.getByText('add product'));
+}
+
 beforeEach(()=>state.availability.mockImplementation(async()=>({visible:true,ready:true,
   route:import.meta.env.VITE_PELECARD_PHYSICAL_DIRECT_ENABLED==='true'?'direct':'hosted'})));
 afterEach(()=>{cleanup();state.navigate.mockReset();state.start.mockReset();state.physical.mockReset();state.direct.mockReset();state.availability.mockReset();state.role='admin';vi.unstubAllEnvs();sessionStorage.clear();localStorage.clear()});
 describe('Cash Register hosted routes',()=>{
   test('the backend cashier role can use hosted POS checkout',async()=>{
     state.role='cashier';
-    render(<CashRegister/>);await screen.findByText('add service');fireEvent.click(screen.getByText('add service'));
+    render(<CashRegister/>);await addVerifiedProduct();
     fireEvent.click(screen.getByText('checkout'));
     expect(screen.getByText('Pelecard')).toBeEnabled();
   });
@@ -39,7 +44,7 @@ describe('Cash Register hosted routes',()=>{
     vi.stubEnv('VITE_PELECARD_PHYSICAL_DIRECT_ENABLED','true');
     state.role='קופאי';
     state.availability.mockResolvedValue({visible:true,ready:false,route:'direct'});
-    render(<CashRegister/>);await screen.findByText('add service');fireEvent.click(screen.getByText('add service'));
+    render(<CashRegister/>);await addVerifiedProduct();
     fireEvent.click(screen.getByText('checkout'));
     await waitFor(()=>expect(state.availability).toHaveBeenCalled());
     expect(screen.getByText('Physical')).toBeEnabled();
@@ -50,7 +55,7 @@ describe('Cash Register hosted routes',()=>{
     vi.stubEnv('VITE_PELECARD_PHYSICAL_ENABLED','true');
     vi.stubEnv('VITE_PELECARD_PHYSICAL_DIRECT_ENABLED','true');
     state.availability.mockResolvedValue({visible:true,ready:false,route:'direct'});
-    render(<CashRegister/>);await screen.findByText('add service');fireEvent.click(screen.getByText('add service'));
+    render(<CashRegister/>);await addVerifiedProduct();
     fireEvent.click(screen.getByText('checkout'));
     expect(await screen.findByText('Physical')).toBeEnabled();
     fireEvent.click(screen.getByText('Physical'));
@@ -60,14 +65,14 @@ describe('Cash Register hosted routes',()=>{
     vi.stubEnv('VITE_PELECARD_PHYSICAL_ENABLED','true');
     vi.stubEnv('VITE_PELECARD_PHYSICAL_DIRECT_ENABLED','true');
     state.role=role;
-    render(<CashRegister/>);await screen.findByText('add service');fireEvent.click(screen.getByText('add service'));
+    render(<CashRegister/>);await addVerifiedProduct();
     fireEvent.click(screen.getByText('checkout'));
     expect(screen.queryByText('Physical')).not.toBeInTheDocument();
     expect(screen.getByText('Pelecard')).toBeDisabled();
   });
   test('unaccepted physical route is shown disabled while standalone digital remains available',async()=>{
     vi.stubEnv('VITE_PELECARD_PHYSICAL_ENABLED','false');
-    render(<CashRegister/>);await screen.findByText('add service');fireEvent.click(screen.getByText('add service'));
+    render(<CashRegister/>);await addVerifiedProduct();
     fireEvent.click(screen.getByText('checkout'));
     expect(screen.getByText('Physical')).toBeDisabled();
     expect(screen.getByText('Pelecard')).toBeEnabled();
@@ -77,24 +82,24 @@ describe('Cash Register hosted routes',()=>{
   test('physical cart starts hosted EMV directly after the Pay click',async()=>{
     vi.stubEnv('VITE_PELECARD_PHYSICAL_ENABLED','true');
     state.physical.mockResolvedValue({state:'pending',route:'hosted',redirectUrl:'https://gateway21.pelecard.biz/PaymentGW?transactionId=22222222-2222-4222-8222-222222222222'});
-    render(<CashRegister/>);await screen.findByText('add service');fireEvent.click(screen.getByText('add service'));
+    render(<CashRegister/>);await addVerifiedProduct();
     fireEvent.click(screen.getByText('checkout'));
     await waitFor(()=>expect(screen.getByText('Physical')).toBeEnabled());
     fireEvent.click(screen.getByText('Physical'));
     await waitFor(()=>expect(state.physical).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({
-      requestKey:expect.stringMatching(uuid),cart:{lines:[{kind:'service',id:serviceId,qty:1}],discount:null}})));
+      requestKey:expect.stringMatching(uuid),cart:{lines:[{kind:'product',id:productId,qty:1}],discount:null}})));
     expect(state.navigate).not.toHaveBeenCalledWith('/payment/physical',expect.anything());
   });
   test('direct activation queues standalone cart without opening hosted EMV',async()=>{
     vi.stubEnv('VITE_PELECARD_PHYSICAL_ENABLED','true');
     vi.stubEnv('VITE_PELECARD_PHYSICAL_DIRECT_ENABLED','true');
     state.direct.mockResolvedValue({state:'reserved',route:'direct',registerNumber:'004',amountMinor:100,saleId:null});
-    render(<CashRegister/>);await screen.findByText('add service');fireEvent.click(screen.getByText('add service'));
+    render(<CashRegister/>);await addVerifiedProduct();
     fireEvent.click(screen.getByText('checkout'));
     await waitFor(()=>expect(screen.getByText('Physical')).toBeEnabled());
     fireEvent.click(screen.getByText('Physical'));
     await waitFor(()=>expect(state.direct).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({
-      requestKey:expect.stringMatching(uuid),cart:{lines:[{kind:'service',id:serviceId,qty:1}],discount:null}})));
+      requestKey:expect.stringMatching(uuid),cart:{lines:[{kind:'product',id:productId,qty:1}],discount:null}})));
     expect(state.physical).not.toHaveBeenCalled();
     expect(JSON.parse(localStorage.getItem('pelecard.physicalPending.v1'))).toMatchObject({mode:'direct',orderId:null});
   });
@@ -106,15 +111,17 @@ describe('Cash Register hosted routes',()=>{
     await waitFor(()=>expect(state.start).toHaveBeenCalledWith(expect.anything(),{requestKey:expect.stringMatching(uuid),cart:{lines:[{kind:'product',id:productId,qty:1}],discount:null},billing:{kind:'person',name:'Test Customer',identity:'123456782',email:'test@example.com'}}));
     expect(state.navigate).not.toHaveBeenCalledWith('/payment/pos',expect.anything());
   });
-  test('standalone activity cart starts the same direct checkout',async()=>{
+  test('standalone activity without a stored site cannot start a charge',async()=>{
     state.start.mockResolvedValue({canResume:true,redirectUrl:'https://gateway20.pelecard.biz/PaymentGW?transactionId=11111111-1111-4111-8111-111111111111'});
     render(<CashRegister/>);await screen.findByText('add service');fireEvent.click(screen.getByText('add service'));
-    fireEvent.click(screen.getByText('checkout'));fireEvent.click(screen.getByText('Pelecard'));
-    await waitFor(()=>expect(state.start).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({cart:{lines:[{kind:'service',id:serviceId,qty:1}],discount:null}})));
+    fireEvent.click(screen.getByText('checkout'));
+    expect(screen.getByText('Pelecard')).toBeDisabled();
+    fireEvent.click(screen.getByText('Pelecard'));
+    expect(state.start).not.toHaveBeenCalled();
   });
   test('repeat click cannot start a second attempt',async()=>{
     state.start.mockImplementation(()=>new Promise(()=>{}));
-    render(<CashRegister/>);await screen.findByText('add service');fireEvent.click(screen.getByText('add service'));
+    render(<CashRegister/>);await addVerifiedProduct();
     fireEvent.click(screen.getByText('checkout'));fireEvent.click(screen.getByText('Pelecard'));fireEvent.click(screen.getByText('Pelecard'));
     expect(state.start).toHaveBeenCalledTimes(1);
   });

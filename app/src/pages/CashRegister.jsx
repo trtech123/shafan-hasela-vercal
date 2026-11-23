@@ -13,6 +13,7 @@ import { posCheckoutRequestKey, posPendingKeyForActor, startPosCheckout, posPaym
 import { validOrderId } from '@/payments/orderPayments';
 import { getPhysicalAvailability, startDirectPhysical, startHostedPhysical } from '@/payments/physical/client';
 import { buildStandaloneCheckout } from "@/payments/standaloneCart";
+import { verifiedStandaloneSite } from "@/payments/standaloneSite";
 import { useAuth } from "@/lib/AuthContext";
 import { BRAND } from "@/lib/orderDocText";
 import { filterProducts } from "@/lib/productCatalog";
@@ -101,7 +102,7 @@ export default function CashRegister() {
         toast.error('שגיאה בטעינת הפעילויות');
       }
       setActivities(data ?? []);
-      const {data:productRows,error:productError}=await supabase.from('products').select('id,name,price,image_url,status,cafeteria_category').eq('status','פעיל');
+      const {data:productRows,error:productError}=await supabase.from('products').select('id,name,price,site,image_url,status,cafeteria_category').eq('status','פעיל');
       if(productError)toast.error('שגיאה בטעינת המוצרים');
       setProducts(productRows??[]);
 
@@ -157,12 +158,13 @@ export default function CashRegister() {
   const checkoutTotals = calculateCheckoutTotals(cartItems, appliedDiscount);
   const { subtotal, discountAmount, total } = checkoutTotals;
   const discountValid = checkoutTotals.valid;
+  const standaloneSite = verifiedStandaloneSite(cartItems);
   let hostedPreview=null;
   try{
     hostedPreview=buildStandaloneCheckout(cartItems.map(item=>({kind:item.kind,id:item.id,qty:item.qty})),
       cartItems.map(item=>({kind:item.kind,id:item.id,name:item.name,price:Number(item.catalogPrice),status:'פעיל'})));
   }catch{/* The server makes the final eligibility decision. */}
-  const canHostedCart=cartItems.length>0&&discountValid&&(!appliedDiscount||user?.role==='admin')&&
+  const canHostedCart=Boolean(standaloneSite)&&discountValid&&(!appliedDiscount||user?.role==='admin')&&
     hostedPreview&&cartItems.every((item,index)=>Number(item.customPrice)===hostedPreview.items[index].customPrice);
   const productCategories = [...new Set(products.map(item => item.cafeteria_category).filter(Boolean))]
     .sort((a, b) => a.localeCompare(b, 'he'));
@@ -179,6 +181,10 @@ export default function CashRegister() {
     }
     if (!canUseLegacyManualSale) {
       toast.error('אמצעי תשלום זה אינו זמין לתפקיד זה');
+      return;
+    }
+    if (!standaloneSite && !linkedOrder?.id) {
+      toast.error('לסל זה אין מתחם מאומת בקטלוג. אין לקבל תשלום לפני תיקון שיוך הפריטים.');
       return;
     }
     if (manualSaleSubmitted.current) {
@@ -336,10 +342,12 @@ export default function CashRegister() {
         onConfirm={handlePaymentConfirm}
         manualSaleSaving={manualSaleSaving}
         manualMethodsEnabled={canUseLegacyManualSale}
-        noncardEnabled={noncardEnabled}
+        noncardEnabled={{ cash: noncardEnabled.cash && Boolean(standaloneSite),
+          check: noncardEnabled.check && Boolean(standaloneSite) }}
         onPelecard={handlePelecardStart}
         pelecardBusy={digitalBusy}
-        paymentError={paymentError}
+        paymentError={paymentError || (!standaloneSite
+          ? 'לסל זה אין מתחם מאומת בקטלוג. התשלום חסום עד לשיוך הפריטים.' : '')}
         onPhysicalTerminal={handlePhysicalStart}
         physicalTerminalBusy={physicalBusy}
         physicalTerminalVisible={!physicalFlag || physicalAllowed}
@@ -349,7 +357,7 @@ export default function CashRegister() {
           canPayPhysical && canHostedCart && !linkedOrder?.id && !physicalBusy)}
         pelecardEnabled={canPayOrder && (Boolean(linkedOrder?.id)||canHostedCart)}
         pelecardHint={linkedOrder?.id?'מעבר לתשלום ההזמנה השמורה; הסכום לפי ההזמנה':
-          canHostedCart?'מחירי הקטלוג והסכום יאומתו בשרת לפני מעבר לפלאקארד':
+          canHostedCart?`מתחם ${standaloneSite}; מחירי הקטלוג והסכום יאומתו בשרת לפני מעבר לפלאקארד`:
           'תשלום פלאקארד דורש מחיר קטלוג קבוע וללא שינוי ידני; הנחה מחייבת מנהל'}
         onBack={() => { setPaymentError(''); setScreen("menu"); }}
       />

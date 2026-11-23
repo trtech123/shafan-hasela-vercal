@@ -3,25 +3,37 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import '@testing-library/jest-dom/vitest';
 import { afterEach, expect, test, vi } from 'vitest';
 
-const failure = vi.hoisted(() => ({ toast: vi.fn(), insert: vi.fn(), invoke: vi.fn() }));
+const failure = vi.hoisted(() => ({ toast: vi.fn(), insert: vi.fn(), invoke: vi.fn(), productSite: 'עכו' }));
 vi.mock('@/lib/AuthContext', () => ({ useAuth: () => ({ user: { role: 'admin', id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' } }) }));
 vi.mock('react-router-dom', () => ({ useLocation: () => ({ search: '' }), useNavigate: () => vi.fn() }));
 vi.mock('sonner', () => ({ toast: { error: failure.toast } }));
 vi.mock('@/api/supabaseClient', () => ({ supabase: { functions: { invoke: failure.invoke }, from: table => ({
-  select: () => ({ eq: async () => ({ data: table === 'products' ? [{ id: '11111111-1111-4111-8111-111111111111', name: 'Water', price: 3, status: 'פעיל' }] : [], error: null }) }),
+  select: () => ({ eq: async () => ({ data: table === 'products' ? [{ id: '11111111-1111-4111-8111-111111111111', name: 'Water', price: 3, site: failure.productSite, status: 'פעיל' }] : [], error: null }) }),
   insert: () => ({ select: () => ({ single: failure.insert }) }),
 }) } }));
 vi.mock('@/components/cashregister/ActivityGrid', () => ({ default: () => null }));
 vi.mock('@/components/cashregister/ProductGrid', () => ({ default: ({ products, onAdd }) => <button onClick={() => onAdd(products[0])}>add product</button> }));
 vi.mock('@/components/cashregister/Cart', () => ({ default: ({ onCheckout }) => <button onClick={onCheckout}>checkout</button> }));
-vi.mock('@/components/cashregister/PaymentScreen', () => ({ default: ({ onConfirm, noncardEnabled }) => <><button data-ready={noncardEnabled.cash} onClick={() => onConfirm('מזומן', {
+vi.mock('@/components/cashregister/PaymentScreen', () => ({ default: ({ onConfirm, noncardEnabled }) => <><button data-ready={noncardEnabled.cash} disabled={!noncardEnabled.cash} onClick={() => onConfirm('מזומן', {
   billing: { kind: 'organization', name: 'Club', identity: '123456789', email: 'club@example.com' },
   document_type: 'invoice-receipt', reference_document_id: null,
 })}>pay cash</button><button onClick={() => onConfirm('אשראי')}>bypass external UI</button><button onClick={() => onConfirm('unknown-credit')}>bypass unknown UI</button></> }));
 vi.mock('@/components/cashregister/ReceiptScreen', () => ({ default: () => <div>receipt shown</div> }));
 import CashRegister from './CashRegister';
 
-afterEach(() => { cleanup(); failure.toast.mockReset(); failure.insert.mockReset(); failure.invoke.mockReset(); });
+afterEach(() => { cleanup(); failure.toast.mockReset(); failure.insert.mockReset(); failure.invoke.mockReset(); failure.productSite = 'עכו'; });
+test('cash cannot be accepted for a product whose site mapping is pending', async () => {
+  failure.productSite = 'שטח';
+  failure.invoke.mockResolvedValue({ data: { collectionEnabled: { cash: true, check: false } }, error: null });
+  render(<CashRegister />);
+  fireEvent.click(await screen.findByText('מוצרים'));
+  fireEvent.click(screen.getByText('add product'));
+  fireEvent.click(screen.getByText('checkout'));
+  await waitFor(() => expect(failure.invoke).toHaveBeenCalledTimes(1));
+  expect(screen.getByText('pay cash')).toBeDisabled();
+  fireEvent.click(screen.getByText('pay cash'));
+  expect(failure.invoke).toHaveBeenCalledTimes(1);
+});
 test('a failed accounting collection never shows a paid receipt or a fabricated reference', async () => {
   failure.invoke.mockImplementation((_name, { body }) => Promise.resolve(body.action === 'capabilities'
     ? { data: { collectionEnabled: { cash: true, check: false } }, error: null }

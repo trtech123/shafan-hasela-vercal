@@ -637,6 +637,23 @@ try {
   current = 'read-only standalone Production preflight query compatibility';
   await db.exec(await readFile(new URL('../../scripts/payments/standalone-pos-site-preflight.sql',
     import.meta.url), 'utf8'));
+  await db.exec(await readFile(new URL('../../scripts/payments/standalone-pos-unresolved-details.sql',
+    import.meta.url), 'utf8'));
+  current = 'standalone site privilege and trigger gates';
+  const siteSecurity = (await db.query(`SELECT
+    has_function_privilege('anon',
+      'public.verified_standalone_product_site(jsonb)','EXECUTE') AS anon_site_execute,
+    has_function_privilege('authenticated',
+      'public.verified_standalone_product_site(jsonb)','EXECUTE') AS staff_site_execute,
+    has_function_privilege('authenticated',
+      'public.freeze_standalone_payment_site()','EXECUTE') AS staff_freeze_execute,
+    (SELECT count(*)::int FROM pg_trigger WHERE tgname IN
+      ('guard_standalone_noncard_uncertainty','freeze_standalone_payment_site',
+       'copy_standalone_sale_site','copy_standalone_payper_site',
+       'zz_protect_standalone_payment_site','zz_protect_standalone_sale_site')
+       AND tgenabled='O') AS enabled_triggers`)).rows[0];
+  assert.deepEqual(siteSecurity, { anon_site_execute: false, staff_site_execute: false,
+    staff_freeze_execute: false, enabled_triggers: 6 });
   const installed = (await db.query(`SELECT count(*)::int AS tables FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
     WHERE n.nspname='public' AND c.relkind='r'`)).rows[0].tables;
   const functions = (await db.query(`SELECT count(*)::int AS functions FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace

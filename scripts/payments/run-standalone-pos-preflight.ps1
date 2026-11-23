@@ -1,0 +1,77 @@
+param(
+  [Parameter(Mandatory = $true)]
+  [ValidateScript({ Test-Path -LiteralPath $_ -PathType Leaf })]
+  [string]$CertificatePath,
+  [switch]$Details
+)
+
+$ErrorActionPreference = 'Stop'
+$worktrees = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
+$psql = Join-Path $worktrees 'payment-integration-20261122\.tmp\postgresql-17-fast\pgsql\bin\psql.exe'
+$query = Join-Path $PSScriptRoot $(if ($Details) {
+  'standalone-pos-unresolved-details.sql'
+} else {
+  'standalone-pos-site-preflight.sql'
+})
+$archive = 'C:\Users\nadav\AppData\Local\ShafanHasela\PortableEncryptedBackups\production-20261123T141203Z.7z'
+$expectedHash = '6019597B94089BE47A9F1F3CE0DAF61EA63D680EB584F10666975874E1486005'
+$auditRoot = 'C:\Users\nadav\AppData\Local\ShafanHasela\ProductionBackups'
+
+foreach ($file in @($psql, $query, $archive)) {
+  if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Required local file missing: $file" }
+}
+if ($env:PGPASSWORD -or $env:PGPASSFILE -or $env:PGSERVICE) {
+  throw 'Remove PGPASSWORD, PGPASSFILE and PGSERVICE from this session; use the hidden -W prompt.'
+}
+$auditDir = Get-Item -LiteralPath $auditRoot -ErrorAction Stop
+if (-not $auditDir.PSIsContainer -or
+  -not ($auditDir.Attributes -band [IO.FileAttributes]::Encrypted)) {
+  throw 'The audit directory must be EFS encrypted.'
+}
+$actualHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
+if ($actualHash -ne $expectedHash) {
+  throw 'STOP: encrypted backup hash differs from the verified offline-restored archive.'
+}
+$prefix = if ($Details) { 'standalone-pos-unresolved' } else { 'standalone-pos-preflight' }
+$auditPath = Join-Path $auditRoot ("{0}-{1}.txt" -f $prefix,
+  (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ'))
+if (Test-Path -LiteralPath $auditPath) { throw 'Refusing to overwrite an existing audit.' }
+
+$names = @('PGHOST','PGPORT','PGDATABASE','PGUSER','PGSSLMODE','PGSSLROOTCERT',
+  'PGCONNECT_TIMEOUT','PGOPTIONS','PGCLIENTENCODING')
+$previous = @{}
+foreach ($name in $names) {
+  $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+}
+$previousConsoleEncoding = [Console]::OutputEncoding
+try {
+  $settings = @{
+    PGHOST = 'aws-1-ap-southeast-2.pooler.supabase.com'
+    PGPORT = '5432'
+    PGDATABASE = 'postgres'
+    PGUSER = 'postgres.divzxsynczeifkpnpupl'
+    PGSSLMODE = 'verify-full'
+    PGSSLROOTCERT = (Resolve-Path -LiteralPath $CertificatePath).Path
+    PGCONNECT_TIMEOUT = '10'
+    PGOPTIONS = '-c default_transaction_read_only=on'
+    PGCLIENTENCODING = 'UTF8'
+  }
+  foreach ($name in $names) {
+    [Environment]::SetEnvironmentVariable($name, $settings[$name], 'Process')
+  }
+  [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+  Write-Host 'Backup SHA-256 matches the verified offline restore.'
+  Write-Host 'Enter the EXISTING database password only at the hidden psql prompt.'
+  & $psql -X -W -v ON_ERROR_STOP=1 -P pager=off `
+    -c 'BEGIN READ ONLY' -f $query -c 'ROLLBACK' | Tee-Object -FilePath $auditPath
+  if ($LASTEXITCODE -ne 0) {
+    throw "STOP: Production read-only preflight failed. Audit: $auditPath"
+  }
+  Write-Host "PASS: all SELECT statements executed read-only. Audit: $auditPath"
+  Write-Host 'PASS means execution only; review each result before any migration or deployment.'
+} finally {
+  foreach ($name in $names) {
+    [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process')
+  }
+  [Console]::OutputEncoding = $previousConsoleEncoding
+}
