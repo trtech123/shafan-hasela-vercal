@@ -1,6 +1,6 @@
 param(
-  [string]$ArchivePath = 'C:\Users\nadav\AppData\Local\ShafanHasela\PortableEncryptedBackups\production-20261123T141203Z.7z',
-  [string]$ExpectedSha256 = '6019597B94089BE47A9F1F3CE0DAF61EA63D680EB584F10666975874E1486005'
+  [string]$ArchivePath = 'C:\Users\nadav\AppData\Local\ShafanHasela\PortableEncryptedBackups\production-20261124T132522Z.7z',
+  [string]$ExpectedSha256 = 'D95DA4500947940EF03A8E7F4E448F5C4B101E3C4EDB52ACD13B95A7F0F2FA9F'
 )
 $ErrorActionPreference = 'Stop'
 $archive = [IO.Path]::GetFullPath($ArchivePath)
