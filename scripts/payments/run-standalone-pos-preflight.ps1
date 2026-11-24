@@ -13,8 +13,8 @@ $query = Join-Path $PSScriptRoot $(if ($Details) {
 } else {
   'standalone-pos-site-preflight.sql'
 })
-$archive = 'C:\Users\nadav\AppData\Local\ShafanHasela\PortableEncryptedBackups\production-20261123T141203Z.7z'
-$expectedHash = '6019597B94089BE47A9F1F3CE0DAF61EA63D680EB584F10666975874E1486005'
+$archive = 'C:\Users\nadav\AppData\Local\ShafanHasela\PortableEncryptedBackups\production-20261124T132522Z.7z'
+$expectedHash = 'D95DA4500947940EF03A8E7F4E448F5C4B101E3C4EDB52ACD13B95A7F0F2FA9F'
 $auditRoot = 'C:\Users\nadav\AppData\Local\ShafanHasela\ProductionBackups'
 
 foreach ($file in @($psql, $query, $archive)) {
@@ -30,7 +30,7 @@ if (-not $auditDir.PSIsContainer -or
 }
 $actualHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
 if ($actualHash -ne $expectedHash) {
-  throw 'STOP: encrypted backup hash differs from the verified offline-restored archive.'
+  throw 'STOP: encrypted backup hash differs from the recorded current archive.'
 }
 $prefix = if ($Details) { 'standalone-pos-unresolved' } else { 'standalone-pos-preflight' }
 $auditPath = Join-Path $auditRoot ("{0}-{1}.txt" -f $prefix,
@@ -60,7 +60,7 @@ try {
     [Environment]::SetEnvironmentVariable($name, $settings[$name], 'Process')
   }
   [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
-  Write-Host 'Backup SHA-256 matches the verified offline restore.'
+  Write-Host 'Backup SHA-256 matches the recorded current archive; review the separate offline restore PASS before release.'
   Write-Host 'Enter the EXISTING database password only at the hidden psql prompt.'
   & $psql -X -W -v ON_ERROR_STOP=1 -P pager=off `
     -c 'BEGIN READ ONLY' -f $query -c 'ROLLBACK' | Tee-Object -FilePath $auditPath
