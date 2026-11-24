@@ -8,13 +8,17 @@ param(
   [Parameter(Mandatory = $true)]
   [ValidatePattern('^[0-9a-fA-F]{64}$')]
   [string]$ExpectedSha256,
-  [switch]$Details
+  [switch]$Details,
+  [switch]$Poststate
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Details -and $Poststate) { throw 'Choose Details or Poststate, not both.' }
 $worktrees = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
 $psql = Join-Path $worktrees 'payment-integration-20261122\.tmp\postgresql-17-fast\pgsql\bin\psql.exe'
-$query = Join-Path $PSScriptRoot $(if ($Details) {
+$query = Join-Path $PSScriptRoot $(if ($Poststate) {
+  'standalone-pos-postcheck.sql'
+} elseif ($Details) {
   'standalone-pos-unresolved-details.sql'
 } else {
   'standalone-pos-site-preflight.sql'
@@ -46,7 +50,9 @@ $actualHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
 if ($actualHash -ne $ExpectedSha256) {
   throw 'STOP: encrypted backup hash differs from the recorded current archive.'
 }
-$prefix = if ($Details) { 'standalone-pos-unresolved' } else { 'standalone-pos-preflight' }
+$prefix = if ($Poststate) { 'standalone-pos-postcheck' } elseif ($Details) {
+  'standalone-pos-unresolved'
+} else { 'standalone-pos-preflight' }
 $auditPath = Join-Path $auditRoot ("{0}-{1}.txt" -f $prefix,
   (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ'))
 if (Test-Path -LiteralPath $auditPath) { throw 'Refusing to overwrite an existing audit.' }
