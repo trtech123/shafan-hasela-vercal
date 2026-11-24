@@ -2,6 +2,12 @@ param(
   [Parameter(Mandatory = $true)]
   [ValidateScript({ Test-Path -LiteralPath $_ -PathType Leaf })]
   [string]$CertificatePath,
+  [Parameter(Mandatory = $true)]
+  [ValidateScript({ Test-Path -LiteralPath $_ -PathType Leaf })]
+  [string]$ArchivePath,
+  [Parameter(Mandatory = $true)]
+  [ValidatePattern('^[0-9a-fA-F]{64}$')]
+  [string]$ExpectedSha256,
   [switch]$Details
 )
 
@@ -13,8 +19,16 @@ $query = Join-Path $PSScriptRoot $(if ($Details) {
 } else {
   'standalone-pos-site-preflight.sql'
 })
-$archive = 'C:\Users\nadav\AppData\Local\ShafanHasela\PortableEncryptedBackups\production-20261124T132522Z.7z'
-$expectedHash = 'D95DA4500947940EF03A8E7F4E448F5C4B101E3C4EDB52ACD13B95A7F0F2FA9F'
+$archive = [IO.Path]::GetFullPath($ArchivePath)
+$archiveName = [IO.Path]::GetFileName($archive)
+if ($archiveName -notmatch '^production-(\d{8}T\d{6}Z)\.7z$') {
+  throw 'Expected a timestamped production-YYYYMMDDTHHMMSSZ.7z archive.'
+}
+$backupStartedUtc = [DateTime]::ParseExact($Matches[1], 'yyyyMMddTHHmmssZ',
+  [Globalization.CultureInfo]::InvariantCulture,
+  [Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal)
+$backupStartedSql = $backupStartedUtc.ToString('yyyy-MM-dd HH:mm:ss+00',
+  [Globalization.CultureInfo]::InvariantCulture)
 $auditRoot = 'C:\Users\nadav\AppData\Local\ShafanHasela\ProductionBackups'
 
 foreach ($file in @($psql, $query, $archive)) {
@@ -29,7 +43,7 @@ if (-not $auditDir.PSIsContainer -or
   throw 'The audit directory must be EFS encrypted.'
 }
 $actualHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
-if ($actualHash -ne $expectedHash) {
+if ($actualHash -ne $ExpectedSha256) {
   throw 'STOP: encrypted backup hash differs from the recorded current archive.'
 }
 $prefix = if ($Details) { 'standalone-pos-unresolved' } else { 'standalone-pos-preflight' }
@@ -63,6 +77,7 @@ try {
   Write-Host 'Backup SHA-256 matches the recorded current archive; review the separate offline restore PASS before release.'
   Write-Host 'Enter the EXISTING database password only at the hidden psql prompt.'
   & $psql -X -W -v ON_ERROR_STOP=1 -P pager=off `
+    -v "backup_started_utc=$backupStartedSql" `
     -c 'BEGIN READ ONLY' -f $query -c 'ROLLBACK' | Tee-Object -FilePath $auditPath
   if ($LASTEXITCODE -ne 0) {
     throw "STOP: Production read-only preflight failed. Audit: $auditPath"

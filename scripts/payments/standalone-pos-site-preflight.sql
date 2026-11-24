@@ -128,18 +128,18 @@ SELECT 'backup_drift' AS check_name,
   (SELECT count(*) FROM public.payment_transactions) AS payments,
   (SELECT count(*) FROM public.payper_document_ledger) AS payper_rows,
   (SELECT count(*) FROM public.orders
-    WHERE created_at > '2026-11-24 13:25:22+00'::timestamptz
-      OR updated_at > '2026-11-24 13:25:22+00'::timestamptz)
+    WHERE created_at > :'backup_started_utc'::timestamptz
+      OR updated_at > :'backup_started_utc'::timestamptz)
   + (SELECT count(*) FROM public.sales
-    WHERE created_at > '2026-11-24 13:25:22+00'::timestamptz
-      OR updated_at > '2026-11-24 13:25:22+00'::timestamptz)
+    WHERE created_at > :'backup_started_utc'::timestamptz
+      OR updated_at > :'backup_started_utc'::timestamptz)
   + (SELECT count(*) FROM public.payment_transactions
-    WHERE created_at > '2026-11-24 13:25:22+00'::timestamptz
-      OR updated_at > '2026-11-24 13:25:22+00'::timestamptz)
+    WHERE created_at > :'backup_started_utc'::timestamptz
+      OR updated_at > :'backup_started_utc'::timestamptz)
   + (SELECT count(*) FROM public.payper_document_ledger
-    WHERE created_at > '2026-11-24 13:25:22+00'::timestamptz
-      OR updated_at > '2026-11-24 13:25:22+00'::timestamptz)
+    WHERE created_at > :'backup_started_utc'::timestamptz
+      OR updated_at > :'backup_started_utc'::timestamptz)
   + (SELECT count(*) FROM public.physical_payment_intents
-    WHERE created_at > '2026-11-24 13:25:22+00'::timestamptz
-      OR updated_at > '2026-11-24 13:25:22+00'::timestamptz)
+    WHERE created_at > :'backup_started_utc'::timestamptz
+      OR updated_at > :'backup_started_utc'::timestamptz)
     AS financial_rows_changed_since_backup_start;
