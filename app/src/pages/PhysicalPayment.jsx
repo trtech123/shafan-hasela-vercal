@@ -3,6 +3,7 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/lib/AuthContext';
 import { supabase } from '@/api/supabaseClient';
 import { requestPhysicalPayment } from '@/payments/physical/client';
+import { clearStandaloneCheckoutPointer } from '@/payments/standaloneCheckout';
 import { billingReviewIssues } from '@/payments/payperBilling';
 import PhysicalTerminalStatus from '@/components/cashregister/PhysicalTerminalStatus';
 
@@ -83,9 +84,11 @@ export default function PhysicalPayment() {
 
   useEffect(() => {
     if (view && (['declined', 'canceled'].includes(view.state) ||
-      (view.state === 'succeeded' && view.documentState === 'succeeded')))
+      (view.state === 'succeeded' && view.documentState === 'succeeded'))) {
       localStorage.removeItem(pointerKey);
-  }, [view]);
+      if (!orderMode) clearStandaloneCheckoutPointer(sessionStorage, user?.id, requestKey);
+    }
+  }, [view, orderMode, user?.id, requestKey]);
 
   const selected = devices.find(row => row.workstationCode === workstationCode);
   const update = key => event => setBilling(previous => ({ ...previous, [key]: event.target.value }));

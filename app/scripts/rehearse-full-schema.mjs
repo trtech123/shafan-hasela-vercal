@@ -658,12 +658,42 @@ try {
   [siteSale.paymentId])).rows[0], { payment_site: 'עכו', sale_site: 'עכו', document_site: 'עכו' });
   assert.equal((await db.query(collectSite, [cashier, siteRequest, siteCart, siteBilling])).rows[0].result.created,
     false, 'the original request key returns the same sale');
-  let secondCashBlocked = false;
+  const independentSale = (await db.query(collectSite,
+    [cashier, '00000000-0000-4000-8000-000000000098', siteCart,
+      siteBilling])).rows[0].result;
+  assert.equal(independentSale.created, true,
+    'a separate checkout key must not inherit an old document hold');
+  current = 'hosted checkout must scope unresolved attempts to the same cart';
+  const independentCashier = '00000000-0000-4000-8000-000000000099';
+  const otherSiteProduct = '00000000-0000-4000-8000-000000000100';
+  await db.query('INSERT INTO auth.users(id,email) VALUES($1,$2)',
+    [independentCashier, 'independent@example.invalid']);
+  await db.query("UPDATE public.profiles SET role='cashier' WHERE id=$1", [independentCashier]);
+  await db.query("INSERT INTO public.products(id,name,price,site) VALUES($1,'Other test product',1,'עכו')",
+    [otherSiteProduct]);
+  const reserveHosted = `SELECT public.reserve_pos_pelecard($1,$2,$3,NULL,$4) AS result`;
+  const frozenBilling = JSON.stringify({ kind: 'person', name: 'Test Customer',
+    identity: '123456782', email: 'test@example.invalid' });
+  const firstHostedCart = JSON.stringify([{ id: siteProduct, kind: 'product', qty: 1 }]);
+  const otherHostedCart = JSON.stringify([{ id: otherSiteProduct, kind: 'product', qty: 1 }]);
+  const firstHostedKey = '00000000-0000-4000-8000-000000000101';
+  const firstHosted = (await db.query(reserveHosted,
+    [independentCashier, firstHostedKey, firstHostedCart, frozenBilling])).rows[0].result;
+  assert.equal(firstHosted.created, true);
+  assert.equal((await db.query(reserveHosted,
+    [independentCashier, firstHostedKey, firstHostedCart, frozenBilling])).rows[0].result.created,
+    false, 'the original request key must recover only its original attempt');
+  const secondHosted = (await db.query(reserveHosted,
+    [independentCashier, '00000000-0000-4000-8000-000000000102', otherHostedCart,
+      frozenBilling])).rows[0].result;
+  assert.equal(secondHosted.created, true, 'an unrelated cart must not inherit the first hold');
+  let sameCheckoutBlocked = false;
   try {
-    await db.query(collectSite, [cashier, '00000000-0000-4000-8000-000000000098',
-      siteCart, siteBilling]);
-  } catch (error) { secondCashBlocked = /standalone_document_unresolved/.test(error.message); }
-  assert.equal(secondCashBlocked, true, 'unresolved Payper issuance blocks a new standalone collection');
+    await db.query(collectSite, [independentCashier, firstHostedKey, firstHostedCart,
+      frozenBilling]);
+  } catch (error) { sameCheckoutBlocked = /pos_payment_in_progress/.test(error.message); }
+  assert.equal(sameCheckoutBlocked, true,
+    'switching to cash with the same checkout key cannot bypass an unresolved card attempt');
   current = 'read-only standalone Production preflight query compatibility';
   await db.exec(await readFile(new URL('../../scripts/payments/standalone-pos-site-preflight.sql',
     import.meta.url), 'utf8'));
@@ -678,12 +708,13 @@ try {
     has_function_privilege('authenticated',
       'public.freeze_standalone_payment_site()','EXECUTE') AS staff_freeze_execute,
     (SELECT count(*)::int FROM pg_trigger WHERE tgname IN
-      ('guard_standalone_noncard_uncertainty','freeze_standalone_payment_site',
+      ('guard_standalone_checkout_noncard','guard_standalone_checkout_hosted',
+       'guard_standalone_checkout_physical','freeze_standalone_payment_site',
        'copy_standalone_sale_site','copy_standalone_payper_site',
        'zz_protect_standalone_payment_site','zz_protect_standalone_sale_site')
        AND tgenabled='O') AS enabled_triggers`)).rows[0];
   assert.deepEqual(siteSecurity, { anon_site_execute: false, staff_site_execute: false,
-    staff_freeze_execute: false, enabled_triggers: 6 });
+    staff_freeze_execute: false, enabled_triggers: 8 });
   const installed = (await db.query(`SELECT count(*)::int AS tables FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
     WHERE n.nspname='public' AND c.relkind='r'`)).rows[0].tables;
   const functions = (await db.query(`SELECT count(*)::int AS functions FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace

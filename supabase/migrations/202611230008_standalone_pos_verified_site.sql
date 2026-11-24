@@ -45,28 +45,6 @@ BEGIN
         NEW.idempotency_key LIKE 'noncard-%')) THEN
     RETURN NEW;
   END IF;
-  -- Use the same cashier row lock as the non-card sale guard. This closes the
-  -- cross-method race before a hosted or physical provider call is possible.
-  PERFORM 1 FROM public.profiles WHERE id = NEW.created_by FOR UPDATE;
-  IF EXISTS (
-    SELECT 1 FROM public.payper_noncard_payments n
-    LEFT JOIN public.payper_document_ledger d ON d.payment_id = n.payment_id
-    WHERE n.actor_id = NEW.created_by AND n.order_id IS NULL
-      AND d.state IS DISTINCT FROM 'succeeded'
-  ) THEN
-    RAISE EXCEPTION 'standalone_payment_unresolved' USING ERRCODE = '23514';
-  END IF;
-  IF EXISTS (
-    SELECT 1 FROM public.payment_transactions p
-    LEFT JOIN public.payper_document_ledger d ON d.payment_id = p.id
-    WHERE p.created_by = NEW.created_by AND p.order_id IS NULL
-      AND p.provider = 'pelecard' AND p.operation = 'payment'
-      AND (p.idempotency_key LIKE 'pos-%' OR p.idempotency_key LIKE 'physical-%')
-      AND (p.status IN ('initiated', 'pending_provider', 'timed_out')
-        OR (p.status = 'succeeded' AND d.state IS DISTINCT FROM 'succeeded'))
-  ) THEN
-    RAISE EXCEPTION 'standalone_payment_unresolved' USING ERRCODE = '23514';
-  END IF;
   NEW.pos_site := public.verified_standalone_product_site(NEW.checkout_snapshot->'items');
   IF NEW.sale_id IS NOT NULL THEN
     SELECT public.verified_standalone_product_site(s.items) INTO sale_site

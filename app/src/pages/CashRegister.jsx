@@ -9,7 +9,8 @@ import PaymentScreen from "@/components/cashregister/PaymentScreen";
 import ReceiptScreen from "@/components/cashregister/ReceiptScreen";
 import OrderCollection from "@/components/cashregister/OrderCollection";
 import { calculateCheckoutTotals } from "@/payments/pelecardPayments";
-import { posCheckoutRequestKey, posPendingKeyForActor, startPosCheckout, posPaymentErrorMessage } from '@/payments/posPayments';
+import { posPendingKeyForActor, startPosCheckout, posPaymentErrorMessage } from '@/payments/posPayments';
+import { standaloneCheckoutRequestKey, standalonePendingKeyForActor } from '@/payments/standaloneCheckout';
 import { validOrderId } from '@/payments/orderPayments';
 import { getPhysicalAvailability, startDirectPhysical, startHostedPhysical } from '@/payments/physical/client';
 import { buildStandaloneCheckout } from "@/payments/standaloneCart";
@@ -174,6 +175,17 @@ export default function CashRegister() {
   const visibleActivities = activityCategory === 'all' ? activities
     : activities.filter(item => item.category === activityCategory);
 
+  const checkoutKeyForCart = cart => {
+    const actorId = user?.id;
+    const sharedKey = standalonePendingKeyForActor(actorId);
+    const requestKey = standaloneCheckoutRequestKey(actorId, cart,
+      sharedKey ? sessionStorage.getItem(sharedKey) : null,
+      sessionStorage.getItem(posPendingKeyForActor(actorId)));
+    if (!requestKey) throw new Error('standalone_checkout_identity_unavailable');
+    sessionStorage.setItem(sharedKey, JSON.stringify({ actorId, cart: JSON.stringify(cart), requestKey }));
+    return requestKey;
+  };
+
   const handlePaymentConfirm = async (method, paymentDetails = null) => {
     if (method !== "מזומן" && method !== "צ'ק") {
       toast.error('מסלול זה חסום עד לאימות תקבול ומסמך Payper. לא נרשמה מכירה.');
@@ -205,7 +217,11 @@ export default function CashRegister() {
       setManualSaleSaving(false);
       return;
     }
-    checkRequestKey.current ||= crypto.randomUUID();
+    const cart = { lines: cartItems.map(item => ({ kind: item.kind,
+      id: item.id, qty: item.qty })),
+      discount: appliedDiscount ? { type: appliedDiscount.type, mode: appliedDiscount.mode,
+        value: Number(appliedDiscount.value) } : null };
+    checkRequestKey.current = checkoutKeyForCart(cart);
     const { billing, document_type: documentType, reference_document_id: referenceDocumentId,
       ...check } = paymentDetails || {};
     const isCheck = method === "צ'ק";
@@ -213,10 +229,8 @@ export default function CashRegister() {
       const { data, error } = await supabase.functions.invoke('payper-noncard-collection', { body: {
         action: 'collect', requestKey: checkRequestKey.current, method: isCheck ? 'check' : 'cash',
         amountMinor: Math.round(total * 100), check: isCheck ? check : null, billing, documentType,
-        referenceDocumentId, lines: cartItems.map(item => ({ kind: item.kind,
-          id: item.id, qty: item.qty })),
-        discount: appliedDiscount ? { type: appliedDiscount.type, mode: appliedDiscount.mode,
-          value: Number(appliedDiscount.value) } : null,
+        referenceDocumentId, lines: cart.lines,
+        discount: cart.discount,
       } });
       if (error || data?.error || !data?.receiptNumber) throw new Error('check_collection_unresolved');
       setReceiptData({ items: cartItems, total, method, paymentDetails: isCheck ? check : null,
@@ -243,11 +257,9 @@ export default function CashRegister() {
     const actorId = user.id;
     const cartIdentity = JSON.stringify(cart);
     const pendingKey = posPendingKeyForActor(actorId);
-    if (posCheckoutId.current?.actorId !== actorId || posCheckoutId.current?.cart !== cartIdentity) {
+    if (posCheckoutId.current?.actorId !== actorId || posCheckoutId.current?.cart !== cartIdentity)
       posCheckoutId.current = { actorId, cart: cartIdentity,
-        requestKey: posCheckoutRequestKey(null, cart, sessionStorage.getItem(pendingKey),
-          () => crypto.randomUUID(), actorId) };
-    }
+        requestKey: checkoutKeyForCart(cart) };
     const requestKey = posCheckoutId.current.requestKey;
     sessionStorage.setItem(pendingKey, JSON.stringify({ requestKey, cart: cartIdentity, actorId }));
     try {
@@ -258,7 +270,8 @@ export default function CashRegister() {
     } catch (reason) {
       const safe = ['capability_disabled', 'catalog_item_unavailable', 'cart_invalid',
         'cart_line_invalid', 'cart_amount_invalid', 'discount_invalid', 'pos_payment_forbidden',
-        'request_key_conflict', 'pos_payment_in_progress', 'billing_identity_required',
+        'request_key_conflict', 'pos_payment_in_progress',
+        'billing_identity_required',
         'billing_email_required'].includes(reason?.code);
       if (safe) {
         const message = posPaymentErrorMessage(reason.code);
@@ -277,11 +290,11 @@ export default function CashRegister() {
   const handlePhysicalStart = async billing => {
     if (!physicalReady || import.meta.env.VITE_PELECARD_PHYSICAL_ENABLED !== 'true' ||
       !canPayPhysical || linkedOrder?.id || !canHostedCart) return;
-    physicalCheckoutId.current ||= crypto.randomUUID();
     const cart = {
       lines: cartItems.map(item => ({ kind: item.kind, id: item.id, qty: item.qty })),
       discount: appliedDiscount ? { type: appliedDiscount.type, mode: appliedDiscount.mode, value: Number(appliedDiscount.value) } : null,
     };
+    physicalCheckoutId.current = checkoutKeyForCart(cart);
     const requestKey = physicalCheckoutId.current;
     const direct = import.meta.env.VITE_PELECARD_PHYSICAL_DIRECT_ENABLED === 'true';
     localStorage.setItem('pelecard.physicalPending.v1', JSON.stringify({ requestKey,
@@ -305,6 +318,10 @@ export default function CashRegister() {
   };
 
   const handleNewSale = () => {
+    const sharedKey = standalonePendingKeyForActor(user?.id);
+    if (sharedKey) sessionStorage.removeItem(sharedKey);
+    const hostedKey = posPendingKeyForActor(user?.id);
+    if (hostedKey) sessionStorage.removeItem(hostedKey);
     manualSaleSubmitted.current = false;
     checkRequestKey.current = null;
     posCheckoutId.current = null;

@@ -44,10 +44,11 @@ SELECT 'new_objects_absent' AS check_name,
   NOT EXISTS (SELECT 1 FROM information_schema.columns
     WHERE table_schema = 'public' AND table_name = 'payment_transactions' AND column_name = 'pos_site')
     AS payment_site_column_absent,
-  pg_catalog.to_regprocedure('public.guard_standalone_noncard_uncertainty()') IS NULL AS guard_absent,
+  pg_catalog.to_regprocedure('public.guard_standalone_checkout_request()') IS NULL AS guard_absent,
   pg_catalog.to_regprocedure('public.verified_standalone_product_site(jsonb)') IS NULL AS site_function_absent,
   NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger
-    WHERE tgname IN ('guard_standalone_noncard_uncertainty',
+    WHERE tgname IN ('guard_standalone_checkout_noncard',
+      'guard_standalone_checkout_hosted','guard_standalone_checkout_physical',
       'freeze_standalone_payment_site','copy_standalone_sale_site',
       'copy_standalone_payper_site')) AS new_triggers_absent;
 
@@ -67,6 +68,29 @@ WHERE p.order_id IS NULL AND p.provider = 'pelecard' AND p.operation = 'payment'
   AND (p.idempotency_key LIKE 'pos-%' OR p.idempotency_key LIKE 'physical-%')
   AND (p.status IN ('initiated','pending_provider','timed_out')
     OR (p.status = 'succeeded' AND d.state IS DISTINCT FROM 'succeeded'));
+
+SELECT DISTINCT 'affected_cashier_identity' AS check_name,
+  p.created_by AS actor_id, pr.full_name, pr.role, u.email AS login_email
+FROM public.payment_transactions p
+JOIN public.profiles pr ON pr.id = p.created_by
+LEFT JOIN auth.users u ON u.id = p.created_by
+LEFT JOIN public.payper_document_ledger d ON d.payment_id = p.id
+WHERE p.order_id IS NULL AND p.provider = 'pelecard' AND p.operation = 'payment'
+  AND (p.idempotency_key LIKE 'pos-%' OR p.idempotency_key LIKE 'physical-%')
+  AND (p.status IN ('initiated','pending_provider','timed_out')
+    OR (p.status = 'succeeded' AND d.state IS DISTINCT FROM 'succeeded'))
+ORDER BY full_name;
+
+SELECT 'approved_document_exception' AS check_name,
+  p.id AS payment_id, p.provider_transaction_id, p.amount,
+  s.receipt_number, d.state AS document_state, d.reconciliation_code,
+  d.document_number, d.provider_trx_record_id, d.document_origin
+FROM public.payment_transactions p
+JOIN public.sales s ON s.id = p.sale_id
+JOIN public.payper_document_ledger d ON d.payment_id = p.id
+WHERE p.order_id IS NULL AND p.provider = 'pelecard' AND p.operation = 'payment'
+  AND p.status = 'succeeded' AND d.state IS DISTINCT FROM 'succeeded'
+ORDER BY p.created_at;
 
 SELECT 'active_product_sites' AS check_name,
   coalesce(site, '<NULL>') AS catalog_site, count(*) AS products
