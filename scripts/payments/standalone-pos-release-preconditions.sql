@@ -40,6 +40,14 @@ BEGIN
       WHERE table_schema='public' AND table_name='payment_transactions' AND column_name='pos_site') THEN
     RAISE EXCEPTION 'STOP: POS migration is already installed or partially installed';
   END IF;
+  IF pg_catalog.to_regprocedure('public.reserve_pos_pelecard_with_site(uuid,uuid,jsonb,jsonb,jsonb,text)') IS NOT NULL
+    OR pg_catalog.to_regprocedure('public.monthly_payment_report(integer,integer,text,text)') IS NOT NULL
+    OR EXISTS (SELECT 1 FROM information_schema.columns
+      WHERE table_schema='public' AND table_name='activities' AND column_name='site')
+    OR pg_catalog.to_regclass('public.rivhit_daily_journal_batches') IS NOT NULL
+    OR pg_catalog.to_regclass('public.rivhit_accountant_account_groups') IS NOT NULL THEN
+    RAISE EXCEPTION 'STOP: post-backup Rivhit schema present; new backup and offline rehearsal required';
+  END IF;
   IF EXISTS (SELECT 1 FROM pg_catalog.pg_class c
     JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
     WHERE n.nspname='public' AND c.relname IN
