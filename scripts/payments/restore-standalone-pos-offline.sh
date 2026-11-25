@@ -48,6 +48,16 @@ if ! pg_restore -d shafan_restore --exit-on-error /work/database.dump >/work/res
 fi
 echo 'PASS: full database restore with zero ignored errors'
 
+cron_tables=$(psql -d shafan_restore -At -v ON_ERROR_STOP=1 -c "SELECT
+  to_regclass('cron.job') IS NOT NULL,
+  to_regclass('cron.job_run_details') IS NOT NULL,
+  (SELECT count(*) FROM cron.job),
+  (SELECT count(*) FROM cron.job_run_details);")
+case "$cron_tables" in
+  t\|t\|*\|0) echo "PASS: pg_cron schedules restored; run-history table is empty by documented exclusion: $cron_tables" ;;
+  *) echo "FAIL: pg_cron restore or run-history exclusion: $cron_tables"; exit 1 ;;
+esac
+
 summary=$(psql -d shafan_restore -At -v ON_ERROR_STOP=1 -c "SELECT (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r'), (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND c.relrowsecurity), (SELECT count(*) FROM pg_policies WHERE schemaname='public'), (SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND NOT t.tgisinternal), (SELECT count(*) FROM public.orders), (SELECT count(*) FROM public.sales), (SELECT count(*) FROM public.payment_transactions), (SELECT count(*) FROM public.payper_document_ledger), (SELECT count(*) FROM public.physical_payment_intents), (SELECT count(*) FROM public.physical_terminal_devices);")
 echo "public tables|RLS tables|policies|triggers|orders|sales|payments|Payper ledger|intents|devices: $summary"
 baseline=$(psql -d shafan_restore -At -v ON_ERROR_STOP=1 -c "SELECT
