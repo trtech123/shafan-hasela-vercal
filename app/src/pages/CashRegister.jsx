@@ -65,17 +65,19 @@ export default function CashRegister() {
   const [manualSaleSaving, setManualSaleSaving] = useState(false);
   const [noncardEnabled, setNoncardEnabled] = useState({ cash: false, check: false });
   const physicalFlag = import.meta.env.VITE_PELECARD_PHYSICAL_ENABLED === 'true';
+  const standalonePhysicalGate = import.meta.env.VITE_STANDALONE_CT20_ENABLED === 'true';
   const physicalRoute = import.meta.env.VITE_PELECARD_PHYSICAL_DIRECT_ENABLED === 'true' ? 'direct' : 'hosted';
   const physicalAllowed = physicalAvailability?.visible === true && physicalAvailability.route === physicalRoute;
   const physicalReady = physicalAllowed && physicalAvailability.ready === true;
 
   useEffect(() => {
-    if (collectionOrderId || screen !== 'payment' || !canPayPhysical || !physicalFlag) return;
+    if (collectionOrderId || screen !== 'payment' || !canPayPhysical ||
+      !physicalFlag || !standalonePhysicalGate) return;
     let active = true;
     getPhysicalAvailability(supabase).then(value => { if (active) setPhysicalAvailability(value); })
       .catch(() => { if (active) setPhysicalAvailability(null); });
     return () => { active = false; };
-  }, [collectionOrderId, screen, canPayPhysical, physicalFlag]);
+  }, [collectionOrderId, screen, canPayPhysical, physicalFlag, standalonePhysicalGate]);
 
   useEffect(() => {
     if (collectionOrderId || screen !== 'payment' || !canPayOrder || !supabase.functions?.invoke) return;
@@ -288,7 +290,8 @@ export default function CashRegister() {
   };
 
   const handlePhysicalStart = async billing => {
-    if (!physicalReady || import.meta.env.VITE_PELECARD_PHYSICAL_ENABLED !== 'true' ||
+    if (!standalonePhysicalGate || !physicalReady ||
+      import.meta.env.VITE_PELECARD_PHYSICAL_ENABLED !== 'true' ||
       !canPayPhysical || linkedOrder?.id || !canHostedCart) return;
     const cart = {
       lines: cartItems.map(item => ({ kind: item.kind, id: item.id, qty: item.qty })),
@@ -367,10 +370,10 @@ export default function CashRegister() {
           ? 'לסל זה אין מתחם מאומת בקטלוג. התשלום חסום עד לשיוך הפריטים.' : '')}
         onPhysicalTerminal={handlePhysicalStart}
         physicalTerminalBusy={physicalBusy}
-        physicalTerminalVisible={!physicalFlag || physicalAllowed}
-        physicalTerminalSelectable={Boolean(physicalFlag && physicalAllowed &&
+        physicalTerminalVisible={Boolean(standalonePhysicalGate && physicalFlag && physicalAllowed)}
+        physicalTerminalSelectable={Boolean(standalonePhysicalGate && physicalFlag && physicalAllowed &&
           canPayPhysical && canHostedCart && !linkedOrder?.id && !physicalBusy)}
-        physicalTerminalEnabled={Boolean(physicalFlag && physicalReady &&
+        physicalTerminalEnabled={Boolean(standalonePhysicalGate && physicalFlag && physicalReady &&
           canPayPhysical && canHostedCart && !linkedOrder?.id && !physicalBusy)}
         pelecardEnabled={canPayOrder && (Boolean(linkedOrder?.id)||canHostedCart)}
         pelecardHint={linkedOrder?.id?'מעבר לתשלום ההזמנה השמורה; הסכום לפי ההזמנה':

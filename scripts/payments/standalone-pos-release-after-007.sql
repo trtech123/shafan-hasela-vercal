@@ -15,3 +15,4 @@ BEGIN
   END IF;
   RAISE NOTICE 'PASS: migration 007 guard, permissions and financial counts';
 END $gate$;
+SELECT 'PASS: migration 007 guard, permissions and financial counts' AS release_gate;

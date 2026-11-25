@@ -33,6 +33,9 @@ $backupStartedUtc = [DateTime]::ParseExact($Matches[1], 'yyyyMMddTHHmmssZ',
   [Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal)
 $backupStartedSql = $backupStartedUtc.ToString('yyyy-MM-dd HH:mm:ss+00',
   [Globalization.CultureInfo]::InvariantCulture)
+if ($backupStartedSql -ne '2026-11-24 21:21:17+00') {
+  throw 'STOP: this release preflight is pinned to the restored 24 November 21:21:17 UTC archive.'
+}
 $auditRoot = 'C:\Users\nadav\AppData\Local\ShafanHasela\ProductionBackups'
 
 foreach ($file in @($psql, $query, $archive)) {
@@ -83,7 +86,6 @@ try {
   Write-Host 'Backup SHA-256 matches the recorded current archive; review the separate offline restore PASS before release.'
   Write-Host 'Enter the EXISTING database password only at the hidden psql prompt.'
   & $psql -X -W -v ON_ERROR_STOP=1 -P pager=off `
-    -v "backup_started_utc=$backupStartedSql" `
     -c 'BEGIN READ ONLY' -f $query -c 'ROLLBACK' | Tee-Object -FilePath $auditPath
   if ($LASTEXITCODE -ne 0) {
     throw "STOP: Production read-only preflight failed. Audit: $auditPath"

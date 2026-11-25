@@ -1,5 +1,5 @@
 -- Read-only verification after standalone POS migrations 007 and 008.
--- Pass backup_started_utc from the verified archive filename via psql -v.
+-- This release is pinned to the restored archive started at 21:21:17 UTC.
 
 SELECT 'installed_objects' AS check_name,
   pg_catalog.to_regprocedure('public.guard_standalone_checkout_request()') IS NOT NULL
@@ -41,10 +41,10 @@ SELECT 'permissions' AS check_name,
 
 SELECT 'historical_rows' AS check_name,
   (SELECT count(*) FROM public.sales
-    WHERE created_at <= :'backup_started_utc'::timestamptz
+    WHERE created_at <= '2026-11-24 21:21:17+00'::timestamptz
       AND pos_site IS NOT NULL) AS older_sales_with_new_site,
   (SELECT count(*) FROM public.payment_transactions
-    WHERE created_at <= :'backup_started_utc'::timestamptz
+    WHERE created_at <= '2026-11-24 21:21:17+00'::timestamptz
       AND pos_site IS NOT NULL) AS older_payments_with_new_site,
   (SELECT count(*) FROM public.orders) AS orders,
   (SELECT count(*) FROM public.sales) AS sales,

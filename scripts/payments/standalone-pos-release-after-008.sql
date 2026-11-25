@@ -23,3 +23,4 @@ BEGIN
   END IF;
   RAISE NOTICE 'PASS: migration 008 site freeze, permissions and unchanged historical finance';
 END $gate$;
+SELECT 'PASS: migration 008 site freeze, permissions and unchanged historical finance' AS release_gate;

@@ -38,6 +38,12 @@ BEGIN
        'payper_document_ledger','physical_payment_intents') AND NOT c.relrowsecurity) THEN
     RAISE EXCEPTION 'STOP: financial RLS disabled';
   END IF;
+  IF has_table_privilege('anon','public.sales','INSERT')
+    OR has_table_privilege('authenticated','public.sales','INSERT')
+    OR has_function_privilege('authenticated',
+      'public.complete_manual_order_payment(uuid,text,uuid,jsonb)','EXECUTE') THEN
+    RAISE EXCEPTION 'STOP: legacy browser financial writer reopened';
+  END IF;
   IF (SELECT count(*) FROM public.orders) <> 32
     OR (SELECT count(*) FROM public.sales) <> 43
     OR (SELECT count(*) FROM public.payment_transactions) <> 30
@@ -69,5 +75,15 @@ BEGIN
       WHERE state IN ('reserved','dispatching','pending','uncertain','approved')) THEN
     RAISE EXCEPTION 'STOP: terminal intent unresolved';
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.physical_terminal_devices
+      WHERE register_number='004' AND model='CT20' AND enabled
+        AND cash_register_code='GENERAL')
+    OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_index i
+      JOIN pg_catalog.pg_class c ON c.oid=i.indexrelid
+      WHERE c.relname='physical_one_unresolved_per_register'
+        AND i.indisunique AND i.indisvalid) THEN
+    RAISE EXCEPTION 'STOP: CT20 assignment or terminal lock changed';
+  END IF;
   RAISE NOTICE 'PASS: fresh Production preconditions, historical counts and backup drift';
 END $gate$;
+SELECT 'PASS: fresh Production preconditions, historical counts and backup drift' AS release_gate;

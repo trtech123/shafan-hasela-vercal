@@ -40,6 +40,7 @@ describe('Cash Register hosted routes',()=>{
     expect(screen.getByText('Pelecard')).toBeEnabled();
   });
   test('all existing cashiers can select physical method while dispatch is off',async()=>{
+    vi.stubEnv('VITE_STANDALONE_CT20_ENABLED','true');
     vi.stubEnv('VITE_PELECARD_PHYSICAL_ENABLED','true');
     vi.stubEnv('VITE_PELECARD_PHYSICAL_DIRECT_ENABLED','true');
     state.role='קופאי';
@@ -52,6 +53,7 @@ describe('Cash Register hosted routes',()=>{
     expect(state.direct).not.toHaveBeenCalled();
   });
   test('admin can select physical method while dispatch is off',async()=>{
+    vi.stubEnv('VITE_STANDALONE_CT20_ENABLED','true');
     vi.stubEnv('VITE_PELECARD_PHYSICAL_ENABLED','true');
     vi.stubEnv('VITE_PELECARD_PHYSICAL_DIRECT_ENABLED','true');
     state.availability.mockResolvedValue({visible:true,ready:false,route:'direct'});
@@ -62,6 +64,7 @@ describe('Cash Register hosted routes',()=>{
     expect(state.direct).not.toHaveBeenCalled();
   });
   test.each(['אחמ"ש','מדריך'])('%s cannot select standalone physical or digital checkout',async role=>{
+    vi.stubEnv('VITE_STANDALONE_CT20_ENABLED','true');
     vi.stubEnv('VITE_PELECARD_PHYSICAL_ENABLED','true');
     vi.stubEnv('VITE_PELECARD_PHYSICAL_DIRECT_ENABLED','true');
     state.role=role;
@@ -70,16 +73,16 @@ describe('Cash Register hosted routes',()=>{
     expect(screen.queryByText('Physical')).not.toBeInTheDocument();
     expect(screen.getByText('Pelecard')).toBeDisabled();
   });
-  test('unaccepted physical route is shown disabled while standalone digital remains available',async()=>{
+  test('unaccepted standalone physical route stays hidden while digital remains available',async()=>{
     vi.stubEnv('VITE_PELECARD_PHYSICAL_ENABLED','false');
     render(<CashRegister/>);await addVerifiedProduct();
     fireEvent.click(screen.getByText('checkout'));
-    expect(screen.getByText('Physical')).toBeDisabled();
+    expect(screen.queryByText('Physical')).not.toBeInTheDocument();
     expect(screen.getByText('Pelecard')).toBeEnabled();
-    fireEvent.click(screen.getByText('Physical'));
     expect(state.physical).not.toHaveBeenCalled();
   });
   test('physical cart starts hosted EMV directly after the Pay click',async()=>{
+    vi.stubEnv('VITE_STANDALONE_CT20_ENABLED','true');
     vi.stubEnv('VITE_PELECARD_PHYSICAL_ENABLED','true');
     state.physical.mockResolvedValue({state:'pending',route:'hosted',redirectUrl:'https://gateway21.pelecard.biz/PaymentGW?transactionId=22222222-2222-4222-8222-222222222222'});
     render(<CashRegister/>);await addVerifiedProduct();
@@ -91,6 +94,7 @@ describe('Cash Register hosted routes',()=>{
     expect(state.navigate).not.toHaveBeenCalledWith('/payment/physical',expect.anything());
   });
   test('direct activation queues standalone cart without opening hosted EMV',async()=>{
+    vi.stubEnv('VITE_STANDALONE_CT20_ENABLED','true');
     vi.stubEnv('VITE_PELECARD_PHYSICAL_ENABLED','true');
     vi.stubEnv('VITE_PELECARD_PHYSICAL_DIRECT_ENABLED','true');
     state.direct.mockResolvedValue({state:'reserved',route:'direct',registerNumber:'004',amountMinor:100,saleId:null});

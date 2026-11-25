@@ -17,10 +17,15 @@ vi.mock('@/api/supabaseClient', () => ({ supabase: {
 } }));
 vi.mock('@/components/cashregister/LinkOrderSearch', () => ({ default: () => null }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/payments/physical/client', () => ({
+  getPhysicalAvailability: vi.fn(async () => ({ visible: true, ready: true,
+    route: 'direct', registerReady: true })),
+  startDirectPhysical: vi.fn(), startHostedPhysical: vi.fn(),
+}));
 
 import CashRegister from './CashRegister';
 
-afterEach(() => { cleanup(); state.invoke.mockReset(); state.navigate.mockReset(); sessionStorage.clear();
+afterEach(() => { cleanup(); vi.unstubAllEnvs(); state.invoke.mockReset(); state.navigate.mockReset(); sessionStorage.clear();
   state.role = 'admin'; state.userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; });
 
 function completeDigitalBilling() {
@@ -37,6 +42,17 @@ async function addVerifiedProduct() {
   fireEvent.click(screen.getByRole('button', { name: 'מוצרים' }));
   fireEvent.click(screen.getByRole('button', { name: /מוצר ניסיון/ }));
 }
+
+test('standalone CT20 stays hidden until its own site and workstation release gate is enabled', async () => {
+  vi.stubEnv('VITE_PELECARD_PHYSICAL_ENABLED', 'true');
+  vi.stubEnv('VITE_PELECARD_PHYSICAL_DIRECT_ENABLED', 'true');
+  state.invoke.mockResolvedValue({ data: { collectionEnabled: { cash: true, check: false } }, error: null });
+  render(<CashRegister />);
+  await addVerifiedProduct();
+  fireEvent.click(screen.getByRole('button', { name: /המשך לתשלום/ }));
+  await screen.findByRole('button', { name: /פלאקארד — תשלום מאומת/ });
+  expect(screen.queryByRole('button', { name: /תשלום במסופון פיזי/ })).not.toBeInTheDocument();
+});
 
 test('standalone cashier shows a 422 catalog rejection after the real cart and Pay controls', async () => {
   state.invoke.mockImplementation(async (name) => name === 'payper-noncard-collection'
