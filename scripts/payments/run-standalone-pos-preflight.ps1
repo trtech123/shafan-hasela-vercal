@@ -38,8 +38,8 @@ $backupStartedUtc = [DateTime]::ParseExact($Matches[1], 'yyyyMMddTHHmmssZ',
   [Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal)
 $backupStartedSql = $backupStartedUtc.ToString('yyyy-MM-dd HH:mm:ss+00',
   [Globalization.CultureInfo]::InvariantCulture)
-if ($backupStartedSql -ne '2026-11-24 21:21:17+00') {
-  throw 'STOP: this release preflight is pinned to the restored 24 November 21:21:17 UTC archive.'
+if ($backupStartedSql -ne '2026-11-25 12:16:00+00') {
+  throw 'STOP: this release preflight is pinned to the 25 November 12:16:00 UTC archive.'
 }
 $auditRoot = 'C:\Users\nadav\AppData\Local\ShafanHasela\ProductionBackups'
 

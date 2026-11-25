@@ -41,10 +41,10 @@ SELECT 'permissions' AS check_name,
 
 SELECT 'historical_rows' AS check_name,
   (SELECT count(*) FROM public.sales
-    WHERE created_at <= '2026-11-24 21:21:17+00'::timestamptz
+    WHERE created_at <= '2026-11-25 12:16:00+00'::timestamptz
       AND pos_site IS NOT NULL) AS older_sales_with_new_site,
   (SELECT count(*) FROM public.payment_transactions
-    WHERE created_at <= '2026-11-24 21:21:17+00'::timestamptz
+    WHERE created_at <= '2026-11-25 12:16:00+00'::timestamptz
       AND pos_site IS NOT NULL) AS older_payments_with_new_site,
   (SELECT count(*) FROM public.orders) AS orders,
   (SELECT count(*) FROM public.sales) AS sales,

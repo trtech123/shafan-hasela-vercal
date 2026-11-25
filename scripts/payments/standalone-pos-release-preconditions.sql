@@ -44,23 +44,35 @@ BEGIN
       'public.complete_manual_order_payment(uuid,text,uuid,jsonb)','EXECUTE') THEN
     RAISE EXCEPTION 'STOP: legacy browser financial writer reopened';
   END IF;
-  IF (SELECT count(*) FROM public.orders) <> 32
+  IF (SELECT count(*) FROM public.orders) <> 33
     OR (SELECT count(*) FROM public.sales) <> 43
     OR (SELECT count(*) FROM public.payment_transactions) <> 30
     OR (SELECT count(*) FROM public.payper_document_ledger) <> 11 THEN
     RAISE EXCEPTION 'STOP: financial row counts changed since restored backup';
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.orders o
+      WHERE o.id='e3a04b5a-27bb-4b53-860b-8883123aa653'::uuid
+        AND o.order_number='ORD-1066' AND o.total_price=9750.00
+        AND o.status='ממתין לאישור' AND o.payment_status='צ''ק')
+    OR EXISTS (SELECT 1 FROM public.sales
+      WHERE order_id='e3a04b5a-27bb-4b53-860b-8883123aa653'::uuid)
+    OR EXISTS (SELECT 1 FROM public.payment_transactions
+      WHERE order_id='e3a04b5a-27bb-4b53-860b-8883123aa653'::uuid)
+    OR EXISTS (SELECT 1 FROM public.payper_document_ledger
+      WHERE order_id='e3a04b5a-27bb-4b53-860b-8883123aa653'::uuid) THEN
+    RAISE EXCEPTION 'STOP: ORD-1066 differs from the reviewed backup';
+  END IF;
   SELECT
-    (SELECT count(*) FROM public.orders WHERE created_at > '2026-11-24 21:21:17+00'::timestamptz
-      OR updated_at > '2026-11-24 21:21:17+00'::timestamptz)
-    + (SELECT count(*) FROM public.sales WHERE created_at > '2026-11-24 21:21:17+00'::timestamptz
-      OR updated_at > '2026-11-24 21:21:17+00'::timestamptz)
-    + (SELECT count(*) FROM public.payment_transactions WHERE created_at > '2026-11-24 21:21:17+00'::timestamptz
-      OR updated_at > '2026-11-24 21:21:17+00'::timestamptz)
-    + (SELECT count(*) FROM public.payper_document_ledger WHERE created_at > '2026-11-24 21:21:17+00'::timestamptz
-      OR updated_at > '2026-11-24 21:21:17+00'::timestamptz)
-    + (SELECT count(*) FROM public.physical_payment_intents WHERE created_at > '2026-11-24 21:21:17+00'::timestamptz
-      OR updated_at > '2026-11-24 21:21:17+00'::timestamptz)
+    (SELECT count(*) FROM public.orders WHERE created_at > '2026-11-25 12:16:00+00'::timestamptz
+      OR updated_at > '2026-11-25 12:16:00+00'::timestamptz)
+    + (SELECT count(*) FROM public.sales WHERE created_at > '2026-11-25 12:16:00+00'::timestamptz
+      OR updated_at > '2026-11-25 12:16:00+00'::timestamptz)
+    + (SELECT count(*) FROM public.payment_transactions WHERE created_at > '2026-11-25 12:16:00+00'::timestamptz
+      OR updated_at > '2026-11-25 12:16:00+00'::timestamptz)
+    + (SELECT count(*) FROM public.payper_document_ledger WHERE created_at > '2026-11-25 12:16:00+00'::timestamptz
+      OR updated_at > '2026-11-25 12:16:00+00'::timestamptz)
+    + (SELECT count(*) FROM public.physical_payment_intents WHERE created_at > '2026-11-25 12:16:00+00'::timestamptz
+      OR updated_at > '2026-11-25 12:16:00+00'::timestamptz)
     INTO changed_rows;
   IF changed_rows <> 0 THEN RAISE EXCEPTION 'STOP: financial rows changed after backup start'; END IF;
   IF (SELECT count(*) FROM public.payment_transactions p

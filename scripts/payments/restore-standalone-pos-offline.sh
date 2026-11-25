@@ -56,13 +56,24 @@ baseline=$(psql -d shafan_restore -At -v ON_ERROR_STOP=1 -c "SELECT
   (SELECT count(*) FROM public.payment_transactions),
   (SELECT count(*) FROM public.payper_document_ledger);")
 baseline_valid=$(psql -d shafan_restore -At -v ON_ERROR_STOP=1 -c "SELECT
-  (SELECT count(*) FROM public.orders)>=32 AND
-  (SELECT count(*) FROM public.sales)>=43 AND
-  (SELECT count(*) FROM public.payment_transactions)>=30 AND
-  (SELECT count(*) FROM public.payper_document_ledger)>=11 AND
+  (SELECT count(*) FROM public.orders)=33 AND
+  (SELECT count(*) FROM public.sales)=43 AND
+  (SELECT count(*) FROM public.payment_transactions)=30 AND
+  (SELECT count(*) FROM public.payper_document_ledger)=11 AND
   (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
     WHERE n.nspname='public' AND c.relkind='r')>=89;")
 test "$baseline_valid" = 't'
+
+new_order=$(psql -d shafan_restore -At -v ON_ERROR_STOP=1 -c "
+  WITH o AS (SELECT id FROM public.orders
+    WHERE order_number='ORD-1066' AND total_price=9750.00
+      AND status='ממתין לאישור' AND payment_status='צ''ק')
+  SELECT (SELECT count(*)=1 FROM o),
+    NOT EXISTS (SELECT 1 FROM public.sales WHERE order_id IN (SELECT id FROM o)),
+    NOT EXISTS (SELECT 1 FROM public.payment_transactions WHERE order_id IN (SELECT id FROM o)),
+    NOT EXISTS (SELECT 1 FROM public.payper_document_ledger WHERE order_id IN (SELECT id FROM o));")
+test "$new_order" = 't|t|t|t'
+echo 'PASS: ORD-1066 preserved with no sale, payment or Payper document'
 
 checks=$(psql -d shafan_restore -At -v ON_ERROR_STOP=1 -c "WITH o AS (SELECT id,total_price FROM public.orders WHERE order_number='ORD-1062'), p AS (SELECT * FROM public.payment_transactions WHERE id='833db2d6-18b1-4d66-bbcd-4360b95a315c'), net AS (SELECT coalesce(sum(CASE WHEN operation='payment' AND status='succeeded' THEN amount WHEN operation='refund' AND status='refunded' THEN -amount WHEN operation='void' AND status='voided' THEN -amount ELSE 0 END),0) AS paid FROM public.payment_transactions WHERE order_id=(SELECT id FROM o)) SELECT (SELECT total_price FROM o)=(SELECT paid FROM net), (SELECT count(*)=1 FROM p JOIN o ON p.order_id=o.id WHERE p.status='succeeded' AND p.amount=1), (SELECT count(*)=1 FROM p JOIN public.sales s ON s.id=p.sale_id WHERE s.receipt_number='RCP-1048'), (SELECT count(*)=1 FROM p JOIN public.payper_document_ledger l ON l.payment_id=p.id AND l.sale_id=p.sale_id JOIN o ON o.id=l.order_id WHERE l.state='succeeded' AND l.document_number='200006'), NOT has_table_privilege('anon','public.payment_transactions','SELECT'), NOT EXISTS(SELECT 1 FROM pg_constraint c JOIN pg_namespace n ON n.oid=c.connamespace WHERE n.nspname='public' AND c.contype='f' AND NOT c.convalidated);")
 echo "balance|payment|sale|invoice|anon denial|valid foreign keys: $checks"
@@ -98,6 +109,16 @@ post_baseline=$(psql -d shafan_restore -At -v ON_ERROR_STOP=1 -c "SELECT
   (SELECT count(*) FROM public.payment_transactions),
   (SELECT count(*) FROM public.payper_document_ledger);")
 test "$post_baseline" = "$baseline"
+post_new_order=$(psql -d shafan_restore -At -v ON_ERROR_STOP=1 -c "
+  WITH o AS (SELECT id FROM public.orders
+    WHERE order_number='ORD-1066' AND total_price=9750.00
+      AND status='ממתין לאישור' AND payment_status='צ''ק')
+  SELECT (SELECT count(*)=1 FROM o),
+    NOT EXISTS (SELECT 1 FROM public.sales WHERE order_id IN (SELECT id FROM o)),
+    NOT EXISTS (SELECT 1 FROM public.payment_transactions WHERE order_id IN (SELECT id FROM o)),
+    NOT EXISTS (SELECT 1 FROM public.payper_document_ledger WHERE order_id IN (SELECT id FROM o));")
+test "$post_new_order" = 't|t|t|t'
+echo 'PASS: ORD-1066 unchanged after offline migrations 007 and 008'
 post=$(psql -d shafan_restore -At -v ON_ERROR_STOP=1 -c "SELECT
   (SELECT count(*) FROM public.sales WHERE pos_site IS NOT NULL),
   (SELECT count(*) FROM public.payment_transactions WHERE pos_site IS NOT NULL),

@@ -15,10 +15,20 @@ BEGIN
     OR has_function_privilege('authenticated','public.verified_standalone_product_site(jsonb)','EXECUTE')
     OR EXISTS (SELECT 1 FROM public.sales WHERE pos_site IS NOT NULL)
     OR EXISTS (SELECT 1 FROM public.payment_transactions WHERE pos_site IS NOT NULL)
-    OR (SELECT count(*) FROM public.orders) <> 32
+    OR (SELECT count(*) FROM public.orders) <> 33
     OR (SELECT count(*) FROM public.sales) <> 43
     OR (SELECT count(*) FROM public.payment_transactions) <> 30
-    OR (SELECT count(*) FROM public.payper_document_ledger) <> 11 THEN
+    OR (SELECT count(*) FROM public.payper_document_ledger) <> 11
+    OR NOT EXISTS (SELECT 1 FROM public.orders
+      WHERE id='e3a04b5a-27bb-4b53-860b-8883123aa653'::uuid
+        AND order_number='ORD-1066' AND total_price=9750.00
+        AND status='ממתין לאישור' AND payment_status='צ''ק')
+    OR EXISTS (SELECT 1 FROM public.sales
+      WHERE order_id='e3a04b5a-27bb-4b53-860b-8883123aa653'::uuid)
+    OR EXISTS (SELECT 1 FROM public.payment_transactions
+      WHERE order_id='e3a04b5a-27bb-4b53-860b-8883123aa653'::uuid)
+    OR EXISTS (SELECT 1 FROM public.payper_document_ledger
+      WHERE order_id='e3a04b5a-27bb-4b53-860b-8883123aa653'::uuid) THEN
     RAISE EXCEPTION 'STOP: migration 008 postcondition failed; do not deploy application';
   END IF;
   RAISE NOTICE 'PASS: migration 008 site freeze, permissions and unchanged historical finance';

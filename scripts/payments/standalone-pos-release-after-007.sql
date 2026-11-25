@@ -7,7 +7,7 @@ BEGIN
        'guard_standalone_checkout_physical') AND tgenabled='O') <> 3
     OR has_function_privilege('anon','public.guard_standalone_checkout_request()','EXECUTE')
     OR has_function_privilege('authenticated','public.guard_standalone_checkout_request()','EXECUTE')
-    OR (SELECT count(*) FROM public.orders) <> 32
+    OR (SELECT count(*) FROM public.orders) <> 33
     OR (SELECT count(*) FROM public.sales) <> 43
     OR (SELECT count(*) FROM public.payment_transactions) <> 30
     OR (SELECT count(*) FROM public.payper_document_ledger) <> 11 THEN
