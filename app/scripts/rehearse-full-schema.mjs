@@ -12,6 +12,7 @@ const { pg_trgm } = await import(pgliteBase ? new URL('dist/contrib/pg_trgm.js',
 import { buildNoncardPayperRequest, dispatchNoncardPayper } from
   '../../supabase/functions/_shared/payper/noncard.ts';
 import { buildCreatePayperInvoice } from '../../supabase/functions/_shared/payper/provider.ts';
+import { mapDailyJournalBatch } from '../../supabase/functions/_shared/rivhit-journal/daily.ts';
 
 const directory = fileURLToPath(new URL('../../supabase/migrations/', import.meta.url));
 const optional = process.argv.slice(2).filter(arg => arg.endsWith('.sql')).map(arg => resolve(arg));
@@ -53,6 +54,36 @@ try {
     }
     await db.exec((await readFile(filename, 'utf8')).replace(/^\uFEFF/, ''));
   }
+  current = 'Anat reference and disabled daily journal gates';
+  assert.equal((await db.query(`SELECT count(*)::int AS groups
+    FROM public.rivhit_accountant_account_groups`)).rows[0].groups, 0,
+  'real chart-of-accounts values must never be published in the public repository');
+  const siteGroups = (await db.query(`SELECT count(*)::int AS total,
+    count(*) FILTER (WHERE approved)::int AS verified,
+    count(*) FILTER (WHERE NOT approved)::int AS awaiting_management
+    FROM public.rivhit_accounting_site_groups`)).rows[0];
+  assert.deepEqual(siteGroups,{ total:6,verified:4,awaiting_management:2 });
+  if (process.env.ANAT_PRIVATE_SEED) {
+    await db.exec(await readFile(resolve(process.env.ANAT_PRIVATE_SEED), 'utf8'));
+    const accountant = (await db.query(`SELECT count(*)::int AS groups,
+      count(*) FILTER (WHERE sort_code=118)::int AS nof_code
+      FROM public.rivhit_accountant_account_groups`)).rows[0];
+    assert.deepEqual(accountant, { groups: 6, nof_code: 1 });
+  }
+  const journalControl = (await db.query(`SELECT capture_enabled,posting_enabled,
+    posting_cadence FROM public.rivhit_journal_control WHERE singleton`)).rows[0];
+  assert.deepEqual(journalControl, { capture_enabled: false,
+    posting_enabled: false, posting_cadence: 'manual' });
+  assert.equal((await db.query(`SELECT count(*)::int AS count
+    FROM public.rivhit_daily_journal_batches`)).rows[0].count, 0);
+  let disabledDailyStage = false;
+  try {
+    await db.query(`SELECT public.stage_rivhit_daily_batch(
+      '00000000-0000-4000-8000-000000009999'::uuid,DATE '2026-11-24',
+      ARRAY['00000000-0000-4000-8000-000000000001'::uuid],
+      'v1-${'a'.repeat(64)}','{}'::jsonb,'${'b'.repeat(64)}',0)`);
+  } catch (error) { disabledDailyStage = /rivhit_daily_batch_invalid/.test(error.message); }
+  assert.equal(disabledDailyStage, true, 'daily staging must remain disabled');
   current = 'verified sale source grants';
   const saleGrants = (await db.query(`SELECT
     has_table_privilege('authenticated','public.sales','INSERT') AS browser_insert,
@@ -111,7 +142,16 @@ try {
   const customer = '00000000-0000-4000-8000-000000000006';
   await db.query('INSERT INTO auth.users(id,email) VALUES($1,$2)', [cashier, 'cashier@example.invalid']);
   await db.query("UPDATE public.profiles SET role='cashier' WHERE id=$1", [cashier]);
-  await db.query("INSERT INTO public.activities(id,name,price_per_person) VALUES($1,'Group activity',1000)", [activity]);
+  await db.query("INSERT INTO public.activities(id,name,price_per_person,site) VALUES($1,'Group activity',1000,'עכו')", [activity]);
+  let activitySiteRejected = false;
+  try { await db.query("INSERT INTO public.activities(name,price_per_person) VALUES('Unclassified test',10)"); }
+  catch (error) { activitySiteRejected = /activity_site_required/.test(error.message); }
+  assert.equal(activitySiteRejected, true, 'new activities require an authoritative site');
+  let mismatchedOrderRejected = false;
+  try { await db.query(`INSERT INTO public.orders(activity_id,activity_date,site,num_participants,
+    price_per_person) VALUES($1,current_date,'טבריה',1,1000)`, [activity]); }
+  catch (error) { mismatchedOrderRejected = /order_activity_site_mismatch/.test(error.message); }
+  assert.equal(mismatchedOrderRejected, true, 'new orders cannot change activity revenue site');
   current = 'optional order customer details';
   const customerColumns = (await db.query(`SELECT attname,attnotnull FROM pg_attribute
     WHERE attrelid='public.orders'::regclass AND attname IN ('client_name','client_phone')
@@ -122,7 +162,7 @@ try {
   ]);
   const guestOrder = '00000000-0000-4000-8000-000000000100';
   await db.query(`INSERT INTO public.orders(id,activity_id,activity_date,num_participants,
-    price_per_person,total_price) VALUES($1,$2,current_date,1,1000,1000)`, [guestOrder, activity]);
+    price_per_person,total_price,site) VALUES($1,$2,current_date,1,1000,1000,'עכו')`, [guestOrder, activity]);
   assert.deepEqual((await db.query(`SELECT client_name,client_phone,client_email,customer_id
     FROM public.orders WHERE id=$1`, [guestOrder])).rows[0],
     { client_name: null, client_phone: null, client_email: null, customer_id: null });
@@ -133,9 +173,9 @@ try {
     { client_name: 'Guest Name', client_phone: '0500000000', client_email: null, customer_id: null });
   current = 'order collection on full schema';
   await db.query(`INSERT INTO public.orders(id,client_name,client_phone,client_email,organization,
-    activity_id,activity_date,num_participants,price_per_person,payment_status)
+    activity_id,activity_date,num_participants,price_per_person,payment_status,site)
     VALUES($1,'Test Group','0500000000','billing@example.invalid','Test Group',
-      $2,current_date,1,1000,'לא שולם')`, [order, activity]);
+      $2,current_date,1,1000,'לא שולם','עכו')`, [order, activity]);
   await db.query("SELECT set_config('app.test_uid',$1,false)", [cashier]);
   await db.query(`INSERT INTO public.customers(id,customer_kind,customer_type,display_name,contact_name,phone,email,
     organization_name,vat_applicable,billing_name,billing_company_id,billing_accounting_email)
@@ -220,9 +260,9 @@ try {
   const digitalOrder = '00000000-0000-4000-8000-000000000010';
   await db.query('UPDATE public.payper_dispatch_control SET activation_cutoff_utc=statement_timestamp() WHERE singleton');
   await db.query(`INSERT INTO public.orders(id,client_name,client_phone,client_email,organization,
-    activity_id,activity_date,num_participants,price_per_person,payment_status)
+    activity_id,activity_date,num_participants,price_per_person,payment_status,site)
     VALUES($1,'Test Group','0500000000','billing@example.invalid','Test Group',
-      $2,current_date,1,1000,'לא שולם')`, [digitalOrder, activity]);
+      $2,current_date,1,1000,'לא שולם','עכו')`, [digitalOrder, activity]);
   await db.query('SELECT public.link_order_customer($1,$2,0)', [digitalOrder, customer]);
   const linkedDigitalBilling = (await db.query(
     'SELECT public.get_payper_billing_defaults($1,$2) AS value',
@@ -379,9 +419,9 @@ try {
   assert.equal(rejected, true, 'second full-balance collection must fail');
   const unknownVatOrder = '00000000-0000-4000-8000-000000000009';
   await db.query(`INSERT INTO public.orders(id,client_name,client_phone,client_email,organization,
-    activity_id,activity_date,num_participants,price_per_person,payment_status)
+    activity_id,activity_date,num_participants,price_per_person,payment_status,site)
     VALUES($1,'Legacy Group','0500000000','billing@example.invalid','Test Group',
-      $2,current_date,1,1000,'לא שולם')`, [unknownVatOrder, activity]);
+      $2,current_date,1,1000,'לא שולם','עכו')`, [unknownVatOrder, activity]);
   const vatIssues = (await db.query('SELECT public.digital_order_payment_issues($1,$2,$3) AS value',
     [unknownVatOrder, cashier, JSON.stringify(billing)])).rows[0].value;
   assert.ok(vatIssues.includes('vat_required'));
@@ -403,9 +443,9 @@ try {
     const physicalOrder = '00000000-0000-4000-8000-000000000005';
     const priorPayment = '00000000-0000-4000-8000-000000000007';
     await db.query(`INSERT INTO public.orders(id,client_name,client_phone,client_email,organization,
-      activity_id,activity_date,num_participants,price_per_person,payment_status)
+      activity_id,activity_date,num_participants,price_per_person,payment_status,site)
       VALUES($1,'Group Contact','0500000000','billing@example.invalid','Test Group',
-        $2,current_date,1,1000,'לא שולם')`, [physicalOrder, activity]);
+        $2,current_date,1,1000,'לא שולם','עכו')`, [physicalOrder, activity]);
     await db.query('SELECT public.link_order_customer($1,$2,0)', [physicalOrder, customer]);
     await db.query(`INSERT INTO public.payment_transactions(id,provider,operation,order_id,amount,currency,
       status,idempotency_key,checkout_snapshot,created_by)
@@ -455,9 +495,9 @@ try {
       current = 'hosted EMV exact payment and document association on combined schema';
       const hostedOrder = '00000000-0000-4000-8000-000000000012';
       await db.query(`INSERT INTO public.orders(id,client_name,client_phone,client_email,organization,
-        activity_id,activity_date,num_participants,price_per_person,payment_status)
+        activity_id,activity_date,num_participants,price_per_person,payment_status,site)
         VALUES($1,'Synthetic Hosted','0500000000','billing@example.invalid','Test Group',
-          $2,current_date,1,1000,'לא שולם')`, [hostedOrder, activity]);
+          $2,current_date,1,1000,'לא שולם','עכו')`, [hostedOrder, activity]);
       await db.query('SELECT public.link_order_customer($1,$2,0)', [hostedOrder, customer]);
       await db.query("UPDATE public.physical_terminal_devices SET enabled=false,cash_register_code=NULL WHERE register_number='003'");
       await db.query("UPDATE public.physical_terminal_devices SET enabled=true,cash_register_code='GENERAL' WHERE register_number='004'");
@@ -488,9 +528,9 @@ try {
         current = 'direct J4 first response and invoice association on combined schema';
         const directOrder = '00000000-0000-4000-8000-000000000016';
         await db.query(`INSERT INTO public.orders(id,client_name,client_phone,client_email,organization,
-          activity_id,activity_date,num_participants,price_per_person,payment_status)
+          activity_id,activity_date,num_participants,price_per_person,payment_status,site)
           VALUES($1,'Synthetic Direct','0500000000','billing@example.invalid','Test Group',
-            $2,current_date,1,15,'לא שולם')`, [directOrder, activity]);
+            $2,current_date,1,15,'לא שולם','עכו')`, [directOrder, activity]);
         await db.query('SELECT public.link_order_customer($1,$2,0)', [directOrder, customer]);
         const direct = (await db.query(`SELECT public.reserve_physical_order_payment(
           $1,gen_random_uuid(),'GENERAL',$2,1500) AS value`, [cashier, directOrder])).rows[0].value;
@@ -556,8 +596,8 @@ try {
   current = 'read-only order financial badges on full schema';
   const badgeOrder = '00000000-0000-4000-8000-000000000091';
   await db.query(`INSERT INTO public.orders(id,client_name,client_phone,client_email,
-    activity_id,activity_date,num_participants,price_per_person,payment_status)
-    VALUES($1,'Badge fixture','0500000000','badge@example.invalid',$2,current_date,1,1000,'לא שולם')`,
+    activity_id,activity_date,num_participants,price_per_person,payment_status,site)
+    VALUES($1,'Badge fixture','0500000000','badge@example.invalid',$2,current_date,1,1000,'לא שולם','עכו')`,
   [badgeOrder, activity]);
   const badge = async () => {
     await db.query("SELECT set_config('app.test_role','authenticated',false)");
@@ -752,6 +792,197 @@ try {
        AND tgenabled='O') AS enabled_triggers`)).rows[0];
   assert.deepEqual(siteSecurity, { anon_site_execute: false, staff_site_execute: false,
     staff_freeze_execute: false, enabled_triggers: 8 });
+  current = 'monthly financial report authorization and completed-payment totals';
+  await db.query("SELECT set_config('app.test_uid',$1,false)", [cashier]);
+  await db.query("UPDATE public.profiles SET role='cashier' WHERE id=$1", [cashier]);
+  let reportForbidden = false;
+  try {
+    await db.query('SELECT * FROM public.monthly_payment_report($1,$2)',
+      [new Date().getFullYear(), new Date().getMonth() + 1]);
+  } catch (error) { reportForbidden = /admin_required/.test(error.message); }
+  assert.equal(reportForbidden, true, 'cashier must not read financial monthly report');
+  let dailyReconciliationForbidden = false;
+  try { await db.query('SELECT * FROM public.rivhit_daily_reconciliation($1::date)',
+    ['2026-11-24']); }
+  catch (error) { dailyReconciliationForbidden = /admin_required/.test(error.message); }
+  assert.equal(dailyReconciliationForbidden,true,
+    'cashier must not read daily accounting reconciliation');
+  await db.query("UPDATE public.profiles SET role='admin' WHERE id=$1", [cashier]);
+  assert.ok(Array.isArray((await db.query(
+    'SELECT * FROM public.rivhit_daily_reconciliation($1::date)',
+    ['2026-11-24'])).rows),'admin must read daily accounting reconciliation');
+  const reportRows = (await db.query('SELECT * FROM public.monthly_payment_report($1,$2)',
+    [new Date().getFullYear(), new Date().getMonth() + 1])).rows;
+  assert.ok(reportRows.some(row => Number(row.completed_count) > 0),
+    'report must include provider-verified synthetic payments');
+  assert.ok(reportRows.every(row => Number(row.refund_count) >= 0));
+  assert.equal((await db.query('SELECT public.rivhit_journal_posting_window_open() AS open'))
+    .rows[0].open, false, 'journal dispatch must remain disabled');
+  assert.equal((await db.query('SELECT count(*)::int AS count FROM public.rivhit_journal_approved_mappings WHERE enabled'))
+    .rows[0].count, 0, 'no accounting mapping may become active during preparation');
+  const dailyPrivileges = (await db.query(`SELECT
+    has_function_privilege('authenticated',
+      'public.stage_rivhit_daily_batch(uuid,date,uuid[],text,jsonb,text,numeric)','EXECUTE') AS user_can_stage,
+    has_function_privilege('authenticated',
+      'public.defer_rivhit_daily_sources(uuid[],text)','EXECUTE') AS user_can_defer,
+    has_function_privilege('service_role',
+      'public.stage_rivhit_journal_entry(uuid,text,text,text,jsonb,text,numeric)','EXECUTE') AS old_per_document_stage`)).rows[0];
+  assert.deepEqual(dailyPrivileges,{ user_can_stage:false,user_can_defer:false,
+    old_per_document_stage:false },
+    'daily staging must be service-only and old per-document staging unavailable');
+
+  current = 'Anat reference account guards on isolated synthetic approval';
+  await db.exec('BEGIN');
+  try {
+    await db.exec(`INSERT INTO public.rivhit_accountant_account_groups
+      (sort_code,group_name,revenue_account,cash_account,cheque_account,
+        card_account,vat_rate_basis_points,source_row)
+      VALUES (901,'synthetic-only',201,301,302,303,1800,1)`);
+    await db.exec(`UPDATE public.rivhit_accounting_site_groups
+      SET accountant_sort_code=901 WHERE site='נוף הגליל'`);
+    await db.query(`INSERT INTO public.rivhit_journal_approved_mappings
+      (provider,site,mapping_version,enabled)
+      VALUES ('manual_cash','קפה אקסטרים',$1,false)`,
+    [`v1-${'b'.repeat(64)}`]);
+    await db.exec('SAVEPOINT unapproved_site');
+    let unapprovedSiteRejected = false;
+    try { await db.query(`INSERT INTO public.rivhit_journal_approved_mappings
+      (provider,site,mapping_version,sort_code,debit_account,credit_account,
+        vat_rate_basis_points,accountant_sort_code,enabled)
+      VALUES ('manual_cash','פודטראק',$1,901,301,201,1800,901,true)`,
+    [`v1-${'c'.repeat(64)}`]); }
+    catch (error) { unapprovedSiteRejected = /rivhit_accounting_site_unapproved/.test(error.message); }
+    assert.equal(unapprovedSiteRejected,true,'ambiguous site may not be activated');
+    await db.exec('ROLLBACK TO SAVEPOINT unapproved_site');
+    await db.query(`INSERT INTO public.rivhit_journal_approved_mappings
+      (provider,site,mapping_version,sort_code,debit_account,credit_account,
+        vat_rate_basis_points,accountant_sort_code,enabled)
+      VALUES ('pelecard','נוף הגליל',$1,901,303,201,1800,901,true)`,
+    [`v1-${'a'.repeat(64)}`]);
+    await db.exec('SAVEPOINT invalid_account');
+    let wrongAccountRejected = false;
+    try { await db.exec(`UPDATE public.rivhit_journal_approved_mappings
+      SET debit_account=304 WHERE provider='pelecard' AND site='נוף הגליל'`); }
+    catch (error) { wrongAccountRejected = /rivhit_accountant_mapping_mismatch/.test(error.message); }
+    assert.equal(wrongAccountRejected, true, 'wrong site/payment account must fail closed');
+    await db.exec('ROLLBACK TO SAVEPOINT invalid_account');
+  } finally { await db.exec('ROLLBACK'); }
+
+  current = 'synthetic daily batch atomic claim and duplicate prevention';
+  await db.exec('BEGIN');
+  try {
+    // Local rehearsal opens the clock window only inside this disposable DB.
+    await db.exec('ALTER TABLE public.rivhit_journal_control DROP CONSTRAINT rivhit_daily_close_time');
+    await db.exec(`UPDATE public.rivhit_journal_control SET capture_enabled=true,
+      posting_cadence='daily',posting_time_israel='00:00',
+      cutover_at=pg_catalog.clock_timestamp()-INTERVAL '2 days' WHERE singleton`);
+    await db.exec(`INSERT INTO public.rivhit_accountant_account_groups
+      (sort_code,group_name,revenue_account,cash_account,cheque_account,
+        card_account,vat_rate_basis_points,source_row)
+      VALUES (901,'synthetic-only',201,301,302,303,1800,1)`);
+    await db.exec(`UPDATE public.rivhit_accounting_site_groups
+      SET accountant_sort_code=901 WHERE site='עכו'`);
+    const sourceRow = (await db.query(`INSERT INTO public.rivhit_journal_sources
+      (payper_ledger_id,payment_id,sale_id,payper_document_number,
+        payper_document_url,source_facts,captured_at)
+      SELECT l.id,p.id,p.sale_id,l.document_number,l.document_url,
+        jsonb_build_object('provider',p.provider,'site',p.checkout_snapshot->>'site',
+          'amount',p.amount,'currency',p.currency,'vatApplicable',true,
+          'receiptNumber',s.receipt_number),
+        pg_catalog.clock_timestamp()
+      FROM public.payper_document_ledger l
+      JOIN public.payment_transactions p ON p.id=l.payment_id
+      JOIN public.sales s ON s.id=p.sale_id WHERE p.id=$1
+      RETURNING id,payper_document_number,source_facts,captured_at`,
+    [collected.paymentId])).rows[0];
+    assert.equal(sourceRow.source_facts.site, 'עכו');
+    assert.equal((await db.query(`SELECT defer_reason FROM public.rivhit_journal_sources
+      WHERE id=$1`,[sourceRow.id])).rows[0].defer_reason,null,
+    'a document finalized after the run starts must remain eligible today');
+    assert.equal((await db.query(`SELECT public.rivhit_source_activity_site_resolved(
+      $1::uuid,'עכו') AS resolved`,[collected.paymentId])).rows[0].resolved,true);
+    await db.query(`UPDATE public.activities SET site='טבריה' WHERE id=$1`,[activity]);
+    assert.equal((await db.query(`SELECT public.rivhit_source_activity_site_resolved(
+      $1::uuid,'עכו') AS resolved`,[collected.paymentId])).rows[0].resolved,false,
+    'a changed or shared catalog activity cannot silently change the saved journal site');
+    await db.query(`UPDATE public.activities SET site='עכו' WHERE id=$1`,[activity]);
+    const localParts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Jerusalem',year: 'numeric',month: '2-digit',day: '2-digit',
+    }).formatToParts(new Date());
+    const part = key => localParts.find(item => item.type === key).value;
+    const postingDay = `${part('year')}-${part('month')}-${part('day')}`;
+    const eligible = (await db.query(`SELECT id FROM public.rivhit_daily_eligible_sources(
+      $1::date,501) WHERE id=$2`,[postingDay,sourceRow.id])).rows;
+    assert.equal(eligible.length,1,'database cutoff must include eligible finalized sources');
+    await db.query(`UPDATE public.rivhit_journal_sources SET captured_at=
+      (($1::date+TIME '23:59') AT TIME ZONE 'Asia/Jerusalem') WHERE id=$2`,
+    [postingDay,sourceRow.id]);
+    assert.equal((await db.query(`SELECT count(*)::int AS n
+      FROM public.rivhit_daily_eligible_sources($1::date,501) WHERE id=$2`,
+    [postingDay,sourceRow.id])).rows[0].n,1,
+    'documents finalized at 23:59 must remain eligible for same-day catch-up');
+    await db.query(`UPDATE public.rivhit_journal_sources SET captured_at=$1
+      WHERE id=$2`,[sourceRow.captured_at,sourceRow.id]);
+    const deferred = (await db.query(`SELECT public.defer_rivhit_daily_sources(
+      ARRAY[$1::uuid],'source_evidence_incomplete') AS n`,[sourceRow.id])).rows[0].n;
+    assert.equal(deferred,1);
+    assert.equal((await db.query(`SELECT defer_reason FROM public.rivhit_journal_sources
+      WHERE id=$1`,[sourceRow.id])).rows[0].defer_reason,'source_evidence_incomplete');
+    await db.query(`UPDATE public.rivhit_journal_sources
+      SET next_mapping_check_at=pg_catalog.clock_timestamp() WHERE id=$1`,[sourceRow.id]);
+    const syntheticMapping = { version: 'synthetic',provider: 'manual_cash',site: 'עכו',
+      sortCode: 901,debitAccount: 301,creditAccount: 201,
+      vatRateBasisPoints: 1800,accountingDate: 'capture_israel_date' };
+    const batch = await mapDailyJournalBatch([{
+      id: sourceRow.id,payper_document_number: sourceRow.payper_document_number,
+      source_facts: sourceRow.source_facts,captured_at: sourceRow.captured_at.toISOString(),
+    }],syntheticMapping,'00000000-0000-4000-8000-000000009999',postingDay);
+    await db.query(`INSERT INTO public.rivhit_journal_approved_mappings
+      (provider,site,mapping_version,sort_code,debit_account,credit_account,
+        vat_rate_basis_points,accountant_sort_code,enabled)
+      VALUES ('manual_cash','עכו',$1,901,301,201,1800,901,true)`,
+    [batch.mappingVersion]);
+    const staged = (await db.query(`SELECT public.stage_rivhit_daily_batch(
+      $1::uuid,$2::date,$3::uuid[],$4,$5::jsonb,$6,$7) AS id`,
+    [batch.batchId,batch.postingDay,batch.sourceIds,batch.mappingVersion,
+      JSON.stringify(batch.draft),batch.payloadHash,batch.expectedVat])).rows[0].id;
+    assert.ok(staged);
+    assert.equal((await db.query(`SELECT count(*)::int AS n FROM public.rivhit_daily_journal_members
+      WHERE batch_id=$1`,[batch.batchId])).rows[0].n,1);
+    await db.exec('SAVEPOINT additional_daily_group');
+    await db.query(`INSERT INTO public.rivhit_daily_journal_batches
+      (id,posting_day,provider,site,mapping_version,source_count,gross_amount,vat_amount)
+      VALUES ('00000000-0000-4000-8000-000000009998',$1,'manual_cash','עכו',$2,1,1,0)`,
+    [postingDay,batch.mappingVersion]);
+    await db.exec('ROLLBACK TO SAVEPOINT additional_daily_group');
+    await db.exec('SAVEPOINT duplicate_daily');
+    let duplicateStageDenied = false;
+    try { await db.query(`SELECT public.stage_rivhit_daily_batch(
+      $1::uuid,$2::date,$3::uuid[],$4,$5::jsonb,$6,$7)`,
+    [batch.batchId,batch.postingDay,batch.sourceIds,batch.mappingVersion,
+      JSON.stringify(batch.draft),batch.payloadHash,batch.expectedVat]); }
+    catch (error) { duplicateStageDenied = /rivhit_daily_source_not_ready/.test(error.message); }
+    assert.equal(duplicateStageDenied,true);
+    await db.exec('ROLLBACK TO SAVEPOINT duplicate_daily');
+    await db.exec(`UPDATE public.rivhit_journal_control SET posting_enabled=true WHERE singleton`);
+    await db.exec('SAVEPOINT missed_daily_deadline');
+    await db.exec('ALTER TABLE public.rivhit_daily_journal_batches DISABLE TRIGGER trg_protect_rivhit_daily_batches');
+    await db.query(`UPDATE public.rivhit_daily_journal_batches SET posting_day=$1::date-1
+      WHERE id=$2`,[postingDay,batch.batchId]);
+    await db.exec('ALTER TABLE public.rivhit_daily_journal_batches ENABLE TRIGGER trg_protect_rivhit_daily_batches');
+    let lateReservationDenied = false;
+    try { await db.query(`SELECT public.reserve_rivhit_journal_entry($1::uuid)`,[staged]); }
+    catch (error) { lateReservationDenied = /rivhit_daily_deadline_missed/.test(error.message); }
+    assert.equal(lateReservationDenied,true,
+      'a previous-day batch must remain blocked rather than silently post late');
+    await db.exec('ROLLBACK TO SAVEPOINT missed_daily_deadline');
+    const claim = (await db.query(`SELECT public.reserve_rivhit_journal_entry($1::uuid) AS value`,
+      [staged])).rows[0].value;
+    assert.equal(claim.id,staged);
+    assert.equal((await db.query(`SELECT public.reserve_rivhit_journal_entry($1::uuid) AS value`,
+      [staged])).rows[0].value,null,'second trigger delivery must not reserve twice');
+  } finally { await db.exec('ROLLBACK'); }
+
   const installed = (await db.query(`SELECT count(*)::int AS tables FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
     WHERE n.nspname='public' AND c.relkind='r'`)).rows[0].tables;
   const functions = (await db.query(`SELECT count(*)::int AS functions FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
@@ -797,7 +1028,8 @@ try {
       criticalFunctionHashes, policyNames, triggerNames }));
   }
 } catch (error) {
-  console.error(`Full-schema rehearsal failed at ${current}: ${error.message}`);
+  console.error(`Full-schema rehearsal failed at ${current}: ${error.message}`,
+    error.position ? `position=${error.position}` : '');
   process.exitCode = 1;
 } finally {
   await db.close();

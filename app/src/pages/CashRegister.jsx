@@ -18,6 +18,7 @@ import { verifiedStandaloneSite } from "@/payments/standaloneSite";
 import { useAuth } from "@/lib/AuthContext";
 import { BRAND } from "@/lib/orderDocText";
 import { filterProducts } from "@/lib/productCatalog";
+import { requireAccountingSite } from '@/payments/accountingSite';
 
 function CategorySelector({ label, categories, selected, onSelect }) {
   return <nav aria-label={label} dir="rtl" className="mb-4 flex max-w-full gap-2 overflow-x-auto pb-2">
@@ -47,6 +48,7 @@ export default function CashRegister() {
   const [productSearch, setProductSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [cartItems, setCartItems] = useState([]);
+  const [accountingSite, setAccountingSite] = useState('');
   const [screen, setScreen] = useState("menu");
   const [receiptData, setReceiptData] = useState(null);
   // null = no discount; else { type, mode: 'percentage'|'fixed', value }
@@ -167,7 +169,7 @@ export default function CashRegister() {
     hostedPreview=buildStandaloneCheckout(cartItems.map(item=>({kind:item.kind,id:item.id,qty:item.qty})),
       cartItems.map(item=>({kind:item.kind,id:item.id,name:item.name,price:Number(item.catalogPrice),status:'פעיל'})));
   }catch{/* The server makes the final eligibility decision. */}
-  const canHostedCart=Boolean(standaloneSite)&&discountValid&&(!appliedDiscount||user?.role==='admin')&&
+  const canHostedCart=Boolean(standaloneSite)&&accountingSite===standaloneSite&&discountValid&&(!appliedDiscount||user?.role==='admin')&&
     hostedPreview&&cartItems.every((item,index)=>Number(item.customPrice)===hostedPreview.items[index].customPrice);
   const productCategories = [...new Set(products.map(item => item.cafeteria_category).filter(Boolean))]
     .sort((a, b) => a.localeCompare(b, 'he'));
@@ -205,6 +207,14 @@ export default function CashRegister() {
       toast.error('מצב התשלום הקודם דורש בדיקה לפני ניסיון נוסף.');
       return;
     }
+    if (!linkedOrder?.id) {
+      try { requireAccountingSite(accountingSite); }
+      catch { toast.error('בחרו אתר מכירה לפני תחילת התשלום'); return; }
+      if (accountingSite !== standaloneSite) {
+        toast.error('אתר המכירה אינו תואם לאתר הפריט. תקנו את הסל לפני ניסיון תשלום.');
+        return;
+      }
+    }
     manualSaleSubmitted.current = true;
     setManualSaleSaving(true);
     if (linkedOrder?.id) {
@@ -213,6 +223,7 @@ export default function CashRegister() {
       navigate(`/cashregister?orderId=${encodeURIComponent(linkedOrder.id)}`);
       return;
     }
+
     if (!(method === "צ'ק" ? noncardEnabled.check : noncardEnabled.cash)) {
       toast.error('אמצעי התשלום הזה עדיין לא הופעל לקופה זו. בחרו אמצעי תשלום זמין.');
       manualSaleSubmitted.current = false;
@@ -230,29 +241,39 @@ export default function CashRegister() {
     try {
       const { data, error } = await supabase.functions.invoke('payper-noncard-collection', { body: {
         action: 'collect', requestKey: checkRequestKey.current, method: isCheck ? 'check' : 'cash',
+        site: accountingSite,
         amountMinor: Math.round(total * 100), check: isCheck ? check : null, billing, documentType,
         referenceDocumentId, lines: cart.lines,
         discount: cart.discount,
       } });
-      if (error || data?.error || !data?.receiptNumber) throw new Error('check_collection_unresolved');
+      if (error) throw error;
+      if (data?.error || !data?.receiptNumber) throw new Error('check_collection_unresolved');
       setReceiptData({ items: cartItems, total, method, paymentDetails: isCheck ? check : null,
         discount: appliedDiscount ? { type: appliedDiscount.type, amount: discountAmount,
           original_total: subtotal } : null,
         linkedOrder: null, timestamp: new Date(), receiptNumber: data.receiptNumber,
         accounting: data.accounting });
       setScreen('receipt');
-    } catch {
-      toast.error('תוצאת שמירת התשלום אינה ודאית. יש לבדוק את דוח המכירות והנהלת החשבונות לפני ניסיון נוסף.');
+    } catch (failure) {
+      let code = null;
+      try { code = (await failure?.context?.json())?.error?.code; } catch { /* Unknown outcome stays blocked. */ }
+      if (code === 'accounting_site_invalid' || code === 'accounting_site_mismatch') {
+        toast.error('אתר המכירה אינו תואם לאתר הפריט. תקנו את הסל לפני ניסיון תשלום.');
+      } else {
+        toast.error('תוצאת שמירת התשלום אינה ודאית. יש לבדוק את דוח המכירות והנהלת החשבונות לפני ניסיון נוסף.');
+      }
     } finally { setManualSaleSaving(false); }
   };
 
   const handlePelecardStart = async billing => {
     if (!canPayOrder || digitalInFlight.current) return;
     if (linkedOrder?.id) { navigate(`/cashregister?orderId=${encodeURIComponent(linkedOrder.id)}`); return; }
+    if (!accountingSite) { toast.error('בחרו אתר מכירה לפני תחילת התשלום'); return; }
     if (!canHostedCart) return;
     setPaymentError('');
     digitalInFlight.current = true; setDigitalBusy(true);
     const cart = {
+      site: requireAccountingSite(accountingSite),
       lines: cartItems.map(item => ({ kind: item.kind, id: item.id, qty: item.qty })),
       discount: appliedDiscount ? { type: appliedDiscount.type, mode: appliedDiscount.mode, value: Number(appliedDiscount.value) } : null,
     };
@@ -274,7 +295,8 @@ export default function CashRegister() {
         'cart_line_invalid', 'cart_amount_invalid', 'discount_invalid', 'pos_payment_forbidden',
         'request_key_conflict', 'pos_payment_in_progress',
         'billing_identity_required',
-        'billing_email_required'].includes(reason?.code);
+        'billing_email_required', 'accounting_site_invalid',
+        'accounting_site_mismatch'].includes(reason?.code);
       if (safe) {
         const message = posPaymentErrorMessage(reason.code);
         setPaymentError(message);
@@ -293,7 +315,9 @@ export default function CashRegister() {
     if (!standalonePhysicalGate || !physicalReady ||
       import.meta.env.VITE_PELECARD_PHYSICAL_ENABLED !== 'true' ||
       !canPayPhysical || linkedOrder?.id || !canHostedCart) return;
+    if (!accountingSite) { toast.error('בחרו אתר מכירה לפני תחילת התשלום'); return; }
     const cart = {
+      site: requireAccountingSite(accountingSite),
       lines: cartItems.map(item => ({ kind: item.kind, id: item.id, qty: item.qty })),
       discount: appliedDiscount ? { type: appliedDiscount.type, mode: appliedDiscount.mode, value: Number(appliedDiscount.value) } : null,
     };
@@ -334,6 +358,7 @@ export default function CashRegister() {
     physicalCheckoutId.current = null;
     setPhysicalBusy(false);
     setCartItems([]);
+    setAccountingSite('');
     setScreen("menu");
     setReceiptData(null);
     setDiscount(null);
@@ -359,11 +384,13 @@ export default function CashRegister() {
       <PaymentScreen
         total={total}
         cartItems={cartItems}
+        accountingSite={accountingSite}
+        onAccountingSiteChange={setAccountingSite}
         onConfirm={handlePaymentConfirm}
         manualSaleSaving={manualSaleSaving}
         manualMethodsEnabled={canUseLegacyManualSale}
-        noncardEnabled={{ cash: noncardEnabled.cash && Boolean(standaloneSite),
-          check: noncardEnabled.check && Boolean(standaloneSite) }}
+        noncardEnabled={{ cash: noncardEnabled.cash && accountingSite === standaloneSite && Boolean(standaloneSite),
+          check: noncardEnabled.check && accountingSite === standaloneSite && Boolean(standaloneSite) }}
         onPelecard={handlePelecardStart}
         pelecardBusy={digitalBusy}
         paymentError={paymentError || (!standaloneSite

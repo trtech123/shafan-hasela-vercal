@@ -52,6 +52,21 @@ SELECT 'new_objects_absent' AS check_name,
       'freeze_standalone_payment_site','copy_standalone_sale_site',
       'copy_standalone_payper_site')) AS new_triggers_absent;
 
+-- The application baseline changed after the backup. Distinguish an app-only
+-- deployment from any Rivhit database migration before applying POS patches.
+SELECT 'rivhit_schema_after_backup' AS check_name,
+  pg_catalog.to_regprocedure('public.reserve_pos_pelecard_with_site(uuid,uuid,jsonb,jsonb,jsonb,text)') IS NOT NULL
+    AS site_aware_pos_rpc_present,
+  pg_catalog.to_regprocedure('public.monthly_payment_report(integer,integer,text,text)') IS NOT NULL
+    AS monthly_report_rpc_present,
+  EXISTS (SELECT 1 FROM information_schema.columns
+    WHERE table_schema='public' AND table_name='activities' AND column_name='site')
+    AS activity_site_column_present,
+  pg_catalog.to_regclass('public.rivhit_daily_journal_batches') IS NOT NULL
+    AS daily_batches_table_present,
+  pg_catalog.to_regclass('public.rivhit_accountant_account_groups') IS NOT NULL
+    AS accountant_groups_table_present;
+
 SELECT 'unresolved_standalone_noncard' AS check_name,
   count(*) AS payments,
   count(DISTINCT n.actor_id) AS cashiers

@@ -3,7 +3,7 @@ import { RivhitClient } from '../_shared/rivhit/client.ts';
 import { createRivhitJournalHandler } from '../_shared/rivhit-journal/handler.ts';
 import { processRivhitJournal } from '../_shared/rivhit-journal/processor.ts';
 import { SupabaseRivhitJournalStore } from '../_shared/rivhit-journal/repository.ts';
-import { runRivhitJournalBatch } from '../_shared/rivhit-journal/batch.ts';
+import { runDailyRivhitBatch } from '../_shared/rivhit-journal/daily.ts';
 import type { JournalMapping } from '../_shared/rivhit-journal/mapper.ts';
 import { reconcileRivhitJournal } from '../_shared/rivhit-journal/reconcile.ts';
 
@@ -27,13 +27,15 @@ function mappings(): JournalMapping[] {
 async function process(entryId: string, store = runtime()) {
   const token = Deno.env.get('RIVHIT_API_TOKEN');
   if (!token) throw new Error('journal_configuration_missing');
-  return processRivhitJournal(entryId, { store, provider: new RivhitClient({ apiToken: token }) });
+  return processRivhitJournal(entryId, { store, provider: new RivhitClient({
+    apiToken: token, timeoutMs: 12_000,
+  }) });
 }
 async function reconcile(entryId: string, store = runtime()) {
   const token = Deno.env.get('RIVHIT_API_TOKEN');
   if (!token) throw new Error('journal_configuration_missing');
   return reconcileRivhitJournal(entryId, {
-    store, provider: new RivhitClient({ apiToken: token }),
+    store, provider: new RivhitClient({ apiToken: token, timeoutMs: 12_000 }),
   });
 }
 const handler = createRivhitJournalHandler({
@@ -44,9 +46,10 @@ const handler = createRivhitJournalHandler({
   reconcile,
   async batch() {
     const store = runtime();
-    return runRivhitJournalBatch({ store, process: id => process(id, store),
+    const result = await runDailyRivhitBatch({ store, process: id => process(id, store),
       reconcile: id => reconcile(id, store),
       mappings: mappings(), ingestionEnabled, postingEnabled });
+    return { ...result, overdue: await store.overdueCounts() };
   },
 });
 

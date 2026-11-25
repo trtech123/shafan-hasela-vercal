@@ -6,10 +6,10 @@ import { processRivhitJournal } from './processor.ts';
 const source = {
   id: '00000000-0000-4000-8000-000000000001', payper_document_number: '200010',
   captured_at: '2026-11-22T12:30:00Z',
-  source_facts: { provider: 'pelecard', site: null, amount: 118, currency: 'ILS',
+  source_facts: { provider: 'pelecard', site: 'עכו', amount: 118, currency: 'ILS',
     receiptNumber: 'RCP-2000', vatApplicable: true },
 };
-const mapping = { version: 'synthetic', provider: 'pelecard' as const, site: null,
+const mapping = { version: 'synthetic', provider: 'pelecard' as const, site: 'עכו' as const,
   sortCode: 12, debitAccount: 101, creditAccount: 201,
   vatRateBasisPoints: 1800, accountingDate: 'capture_israel_date' as const };
 
@@ -36,7 +36,7 @@ describe('synthetic Payper to Rivhit pipeline', () => {
       journalsReport: vi.fn(async () => savedResponse ? [{
         journal_id: 42, journal_year: 2026, journal_month: 11,
         debit_customer_id: 101, credit_customer_id: 201, sort_code: 12,
-        reference1: '200010', reference2: 'RCP-2000', reference_date: '22112026',
+        reference1: '200010', reference2: 'RCP-2000', reference_date: '22/11/2026',
         total_amount: 118, total_vat: 18, total_without_vat: 100,
       }] : []),
       addJournal: vi.fn(async () => ({ year: 2026, month: 11, line: 9 })),
