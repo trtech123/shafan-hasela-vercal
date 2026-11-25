@@ -1,6 +1,8 @@
 param(
-  [string]$ArchivePath = 'C:\Users\nadav\AppData\Local\ShafanHasela\PortableEncryptedBackups\production-20261125T121600Z.7z',
-  [string]$ExpectedSha256 = 'C56232330D7760098EF20AF3E2DB59762A023A3E972147E9ECCD6601AAE16F52'
+  [Parameter(Mandatory = $true)]
+  [string]$ArchivePath,
+  [Parameter(Mandatory = $true)]
+  [string]$ExpectedSha256
 )
 $ErrorActionPreference = 'Stop'
 $archive = [IO.Path]::GetFullPath($ArchivePath)
@@ -61,4 +63,4 @@ Write-Host 'Enter the archive passphrase only at the hidden 7-Zip prompt in this
   --mount 'type=bind,source=/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2,target=/ubuntu-ld,readonly' `
   --entrypoint /bin/sh $image /runner.sh $rolesHash $dumpHash
 if ($LASTEXITCODE -ne 0) { throw "Offline POS migration rehearsal failed (exit $LASTEXITCODE)." }
-Write-Host 'PASS: encrypted Production archive restored; security and customer patches plus two POS migrations rehearsed offline.'
+Write-Host 'PASS: current-schema encrypted Production archive restored; POS migrations 007/008 rehearsed offline.'

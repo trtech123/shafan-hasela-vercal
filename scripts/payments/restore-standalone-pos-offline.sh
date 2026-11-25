@@ -80,6 +80,17 @@ echo "balance|payment|sale|invoice|anon denial|valid foreign keys: $checks"
 test "$checks" = 't|t|t|t|t|t'
 echo 'PASS: financial links, balance, table permissions, RLS and triggers match the expected backup'
 
+current_schema=$(psql -d shafan_restore -At -v ON_ERROR_STOP=1 -c "SELECT
+  to_regprocedure('public.reserve_pos_pelecard_with_site(uuid,uuid,jsonb,jsonb,jsonb,text)') IS NOT NULL,
+  to_regprocedure('public.monthly_payment_report(integer,integer,text,text)') IS NOT NULL,
+  to_regprocedure('public.get_revenue_report(date,date,text,text)') IS NOT NULL,
+  to_regclass('public.rivhit_daily_journal_batches') IS NOT NULL,
+  to_regclass('public.rivhit_accountant_account_groups') IS NOT NULL,
+  to_regprocedure('public.guard_standalone_checkout_request()') IS NULL,
+  to_regprocedure('public.verified_standalone_product_site(jsonb)') IS NULL;")
+test "$current_schema" = 't|t|t|t|t|t|t'
+echo 'PASS: current Rivhit/revenue schema restored; POS 007/008 still absent'
+
 # Rebuild only post-backup patches missing from this archive. A partial
 # customer migration is a stop, not a reason to overwrite the restored schema.
 if psql -d shafan_restore -At -c "SELECT has_table_privilege('authenticated','public.sales','INSERT')" | grep -qx t; then
@@ -137,5 +148,12 @@ post=$(psql -d shafan_restore -At -v ON_ERROR_STOP=1 -c "SELECT
 echo "orders|sales|payments|Payper unchanged: $post_baseline"
 echo "old sale sites|old payment sites|sale grant closed|RPC closed|customer columns|new triggers: $post"
 test "$post" = '0|0|t|t|2|8'
+post_schema=$(psql -d shafan_restore -At -v ON_ERROR_STOP=1 -c "SELECT
+  to_regprocedure('public.reserve_pos_pelecard_with_site(uuid,uuid,jsonb,jsonb,jsonb,text)') IS NOT NULL,
+  to_regprocedure('public.monthly_payment_report(integer,integer,text,text)') IS NOT NULL,
+  to_regprocedure('public.get_revenue_report(date,date,text,text)') IS NOT NULL,
+  to_regclass('public.rivhit_daily_journal_batches') IS NOT NULL,
+  to_regclass('public.rivhit_accountant_account_groups') IS NOT NULL;")
+test "$post_schema" = 't|t|t|t|t'
 echo 'PASS: real-backup migrations applied offline; historical financial rows unchanged'
 pg_ctl -D /work/data stop -m immediate >/dev/null 2>&1
