@@ -65,7 +65,9 @@ SELECT 'rivhit_schema_after_backup' AS check_name,
   pg_catalog.to_regclass('public.rivhit_daily_journal_batches') IS NOT NULL
     AS daily_batches_table_present,
   pg_catalog.to_regclass('public.rivhit_accountant_account_groups') IS NOT NULL
-    AS accountant_groups_table_present;
+    AS accountant_groups_table_present,
+  pg_catalog.to_regprocedure('public.get_revenue_report(date,date,text,text)') IS NOT NULL
+    AS revenue_report_rpc_present;
 
 SELECT 'unresolved_standalone_noncard' AS check_name,
   count(*) AS payments,
