@@ -9,6 +9,7 @@
     "lint": "eslint . --quiet",
     "lint:fix": "eslint . --fix",
     "test": "vitest run",
+    "test:release": "vitest run src/lib/orderSignaturePdf.test.js --maxWorkers=1 && vitest run --maxWorkers=2 --exclude src/lib/orderSignaturePdf.test.js",
     "test:migration": "node scripts/rehearse-check-migration.mjs",
     "test:full-schema": "node scripts/rehearse-full-schema.mjs",
     "typecheck": "tsc -p ./jsconfig.json",

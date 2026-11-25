@@ -9,17 +9,22 @@ param(
   [ValidatePattern('^[0-9a-fA-F]{64}$')]
   [string]$ExpectedSha256,
   [switch]$Details,
+  [switch]$Drift,
   [switch]$Poststate
 )
 
 $ErrorActionPreference = 'Stop'
-if ($Details -and $Poststate) { throw 'Choose Details or Poststate, not both.' }
+if (@($Details, $Drift, $Poststate).Where({ [bool]$_ }).Count -gt 1) {
+  throw 'Choose Details, Drift or Poststate, not more than one.'
+}
 $worktrees = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
 $psql = Join-Path $worktrees 'payment-integration-20261122\.tmp\postgresql-17-fast\pgsql\bin\psql.exe'
 $query = Join-Path $PSScriptRoot $(if ($Poststate) {
   'standalone-pos-postcheck.sql'
 } elseif ($Details) {
   'standalone-pos-unresolved-details.sql'
+} elseif ($Drift) {
+  'standalone-pos-backup-drift.sql'
 } else {
   'standalone-pos-site-preflight.sql'
 })
@@ -55,6 +60,8 @@ if ($actualHash -ne $ExpectedSha256) {
 }
 $prefix = if ($Poststate) { 'standalone-pos-postcheck' } elseif ($Details) {
   'standalone-pos-unresolved'
+} elseif ($Drift) {
+  'standalone-pos-backup-drift'
 } else { 'standalone-pos-preflight' }
 $auditPath = Join-Path $auditRoot ("{0}-{1}.txt" -f $prefix,
   (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ'))
