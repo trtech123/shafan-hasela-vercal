@@ -23,6 +23,15 @@ BEGIN
     OR pg_catalog.to_regprocedure('public.freeze_order_customer_type()') IS NULL THEN
     RAISE EXCEPTION 'STOP: Production customer migration incomplete';
   END IF;
+  IF pg_catalog.to_regclass('public.order_signature_responses') IS NULL
+    OR pg_catalog.to_regprocedure('public.record_order_signature_response(uuid,uuid,jsonb)') IS NULL
+    OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class
+      WHERE oid=pg_catalog.to_regclass('public.order_signature_responses')
+        AND relrowsecurity)
+    OR has_function_privilege('authenticated',
+      'public.record_order_signature_response(uuid,uuid,jsonb)','EXECUTE') THEN
+    RAISE EXCEPTION 'STOP: live signature schema or permissions differ from merged Production source';
+  END IF;
   IF pg_catalog.to_regprocedure('public.guard_standalone_checkout_request()') IS NOT NULL
     OR pg_catalog.to_regprocedure('public.verified_standalone_product_site(jsonb)') IS NOT NULL
     OR EXISTS (SELECT 1 FROM information_schema.columns
