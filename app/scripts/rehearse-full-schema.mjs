@@ -89,6 +89,8 @@ try {
     assert.deepEqual(absent, {guard_absent:true,site_absent:true,column_absent:true,
       instructor_preserved:true,rivhit_preserved:true});
     await db.exec(atomicBundle);
+    await db.exec(await readFile(new URL('../../scripts/payments/standalone-pos-postcheck.sql',
+      import.meta.url), 'utf8'));
     const rollbackFile = new URL('../../supabase/rollbacks/202611230007_008_standalone_pos_before_first_sale.sql',
       import.meta.url);
     const rollbackSql = await readFile(rollbackFile, 'utf8');

@@ -1,5 +1,5 @@
 -- Read-only verification after standalone POS migrations 007 and 008.
--- This release is pinned to the restored archive started at 21:21:17 UTC.
+-- This release is pinned to the Production physical backup at 2026-11-29 17:33:37 UTC.
 
 SELECT 'installed_objects' AS check_name,
   pg_catalog.to_regprocedure('public.guard_standalone_checkout_request()') IS NOT NULL
@@ -59,3 +59,30 @@ SELECT 'terminal' AS check_name,
     JOIN pg_catalog.pg_class c ON c.oid=i.indexrelid
     WHERE c.relname='physical_one_unresolved_per_register'
       AND i.indisunique AND i.indisvalid) AS terminal_lock_valid;
+
+DO $postcheck$
+BEGIN
+  IF pg_catalog.to_regprocedure('public.guard_standalone_checkout_request()') IS NULL
+    OR pg_catalog.to_regprocedure('public.verified_standalone_product_site(jsonb)') IS NULL
+    OR (SELECT count(*) FROM pg_catalog.pg_trigger WHERE tgname IN (
+      'guard_standalone_checkout_noncard','guard_standalone_checkout_hosted',
+      'guard_standalone_checkout_physical','freeze_standalone_payment_site',
+      'copy_standalone_sale_site','copy_standalone_payper_site',
+      'zz_protect_standalone_payment_site','zz_protect_standalone_sale_site')
+      AND tgenabled='O') <> 8
+    OR has_function_privilege('authenticated',
+      'public.guard_standalone_checkout_request()','EXECUTE')
+    OR has_function_privilege('authenticated',
+      'public.verified_standalone_product_site(jsonb)','EXECUTE')
+    OR EXISTS (SELECT 1 FROM public.sales
+      WHERE created_at <= '2026-11-29 17:33:37+00'::timestamptz
+        AND pos_site IS NOT NULL)
+    OR EXISTS (SELECT 1 FROM public.payment_transactions
+      WHERE created_at <= '2026-11-29 17:33:37+00'::timestamptz
+        AND pos_site IS NOT NULL)
+    OR EXISTS (SELECT 1 FROM public.physical_payment_intents
+      WHERE state IN ('reserved','dispatching','pending','uncertain','approved')) THEN
+    RAISE EXCEPTION 'STOP: committed POS migration postcheck failed; do not deploy application';
+  END IF;
+  RAISE NOTICE 'PASS: committed POS migration postcheck';
+END $postcheck$;
