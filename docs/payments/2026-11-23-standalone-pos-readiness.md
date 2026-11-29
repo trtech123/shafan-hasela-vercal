@@ -1,5 +1,28 @@
 # Standalone POS release and historical attempt audit
 
+## 30 November 2026 interrupted Production attempt
+
+The first atomic 007/008 attempt stopped in Windows PowerShell 5.1 after a
+PostgreSQL `NOTICE` from the in-transaction precondition. The EFS audit
+`standalone-pos-release-20261129T234248Z.txt` ends after `BEGIN`, timeout
+settings, financial table locks, the temporary baseline table and its digest
+block; it contains no `COMMIT`. No local `psql` migration process remains.
+This is evidence of interruption, **not** a substitute for a fresh database
+poststate query. Do not retry the migration until
+`run-standalone-pos-preflight.ps1 -InterruptedPoststate` returns PASS and its
+audit shows the 007/008 objects absent, 35/43/30/11 historical counts,
+16 historical exceptions, no unresolved physical intent and zero timestamped
+financial-row drift since the 29 November physical backup.
+
+The wrapper error was caused by `2>&1` converting native `psql` stderr into a
+PowerShell `NativeCommandError` while `$ErrorActionPreference` was `Stop`.
+The corrected wrapper uses `Continue` only while collecting the native output,
+then restores the prior preference. It preserves `ON_ERROR_STOP=1` and stops
+on a missing or nonzero native exit code. A Windows PowerShell 5.1 local
+fixture proved a zero-exit NOTICE continues and a simulated SQL-error exit
+stops. The full 123-migration schema rehearsal also parsed the read-only
+interrupted-state query. No second Production migration attempt has run.
+
 ## 30 November 2026 atomic recovery update
 
 The active Production alias moved to READY Vercel deployment
