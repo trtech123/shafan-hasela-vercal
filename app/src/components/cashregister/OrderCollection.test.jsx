@@ -38,15 +38,15 @@ test.each(['admin', 'קופאי'])('%s sees physical choice but cannot pay while
   expect(state.direct).not.toHaveBeenCalled();
 });
 
-test('shift manager sees physical order collection without cash or digital access', async () => {
+test('shift manager cannot initiate any order collection method', async () => {
   vi.stubEnv('VITE_PELECARD_PHYSICAL_ENABLED', 'true');
   vi.stubEnv('VITE_PELECARD_PHYSICAL_DIRECT_ENABLED', 'true');
   state.role = 'אחמ"ש';
   state.invoke.mockResolvedValue({ data: view(), error: null });
   state.availability.mockResolvedValue({ visible: true, ready: false, route: 'direct' });
   render(<OrderCollection orderId={orderId} />);
-  expect(await screen.findByText(/ORD-123/)).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: /שלם במסופון פיזי/ })).toBeDisabled();
+  expect(screen.getByText(/אין הרשאה לגבייה/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /שלם במסופון פיזי/ })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /שלם באשראי דיגיטלי/ })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /רשום תשלום והפק מסמך/ })).not.toBeInTheDocument();
 });

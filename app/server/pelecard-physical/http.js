@@ -4,7 +4,7 @@ const json = (body, status) => Response.json(body, { status, headers: { 'Cache-C
 const directDispatchReady = deps => deps.enabled === true && deps.dispatchEnabled === true &&
   deps.payperEnabled === true && deps.cloudWorkerEnabled === true &&
   Number.isSafeInteger(deps.workerMaxMs) && deps.workerMaxMs >= 330_000;
-const collectionRoles = new Set(['admin', 'operations', 'cashier']);
+const collectionRoles = new Set(['admin', 'cashier']);
 
 export function createPhysicalHttpHandler(deps) {
   const withinAcceptance = (orderId, amountMinor) => !deps.acceptanceOrderId ||
