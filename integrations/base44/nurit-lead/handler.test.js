@@ -48,3 +48,30 @@ test('uncertain delivery never returns success or retries automatically', async 
   assert.deepEqual(await response.json(), { accepted: false, retrySameSubmissionId: true });
   assert.equal(calls, 1);
 });
+
+test('the deployed Base44 HMAC wire format is accepted only with the matching secret', async () => {
+  let ingested = 0;
+  const receiver = createLandingLeadHandler({ enabled: true, secret,
+    allowedForms: ['nurit-team-building'], allowedHosts: ['vegan-climb-the-summit.base44.app'],
+    now: () => now, ingest: async () => { ingested++; return { created: true }; } });
+  const rawBody = JSON.stringify({ formId: 'nurit-team-building', submissionId,
+    submittedAt: now.toISOString(), pageUrl: `${origin}/`,
+    fields: { name: 'לקוח בדיקה', phone: '0501234567' }, topic: 'יום גיבוש' });
+  const timestamp = String(Math.floor(now.getTime() / 1000));
+  const signedRequest = async signingSecret => {
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(signingSecret),
+      { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    const signature = await crypto.subtle.sign('HMAC', key,
+      new TextEncoder().encode(`${timestamp}.${rawBody}`));
+    const hex = Array.from(new Uint8Array(signature), byte => byte.toString(16).padStart(2, '0')).join('');
+    return new Request('https://receiver.invalid/', { method: 'POST',
+      headers: { 'Content-Type': 'application/json',
+        'X-Landing-Timestamp': timestamp, 'X-Landing-Signature': `sha256=${hex}` },
+      body: rawBody });
+  };
+  assert.equal((await receiver(await signedRequest('different-server-secret'))).status, 401);
+  const accepted = await receiver(await signedRequest(secret));
+  assert.equal(accepted.status, 200);
+  assert.deepEqual(await accepted.json(), { accepted: true, duplicate: false });
+  assert.equal(ingested, 1);
+});
