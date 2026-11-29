@@ -63,7 +63,7 @@ describe('Cash Register hosted routes',()=>{
     fireEvent.click(screen.getByText('Physical'));
     expect(state.direct).not.toHaveBeenCalled();
   });
-  test.each(['אחמ"ש','מדריך'])('%s cannot select standalone physical or digital checkout',async role=>{
+  test.each(['אחמ"ש','מדריך','instructor'])('%s cannot select standalone physical or digital checkout',async role=>{
     vi.stubEnv('VITE_STANDALONE_CT20_ENABLED','true');
     vi.stubEnv('VITE_PELECARD_PHYSICAL_ENABLED','true');
     vi.stubEnv('VITE_PELECARD_PHYSICAL_DIRECT_ENABLED','true');

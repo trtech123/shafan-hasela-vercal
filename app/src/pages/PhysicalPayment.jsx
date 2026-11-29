@@ -39,7 +39,7 @@ export default function PhysicalPayment() {
   const [view, setView] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const allowed = ['admin', 'אחמ"ש', 'קופאי', 'operations', 'cashier'].includes(user?.role);
+  const allowed = ['admin', 'קופאי', 'cashier'].includes(user?.role);
   const isAdmin = user?.role === 'admin';
 
   useEffect(() => {

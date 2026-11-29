@@ -31,8 +31,8 @@ const collect = async body => {
 
 export default function OrderCollection({ orderId }) {
   const { user } = useAuth();
-  const allowed = ['admin', 'אחמ"ש', 'קופאי', 'cashier', 'operations'].includes(user?.role);
-  const nonphysicalAllowed = ['admin', 'קופאי', 'cashier'].includes(user?.role);
+  const allowed = ['admin', 'קופאי', 'cashier'].includes(user?.role);
+  const nonphysicalAllowed = allowed;
   const [view, setView] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');

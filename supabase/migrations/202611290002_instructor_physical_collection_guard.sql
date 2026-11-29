@@ -16,7 +16,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $function$
 DECLARE actor_role text;
 BEGIN
   SELECT p.role::text INTO actor_role FROM public.profiles p WHERE p.id = NEW.created_by;
-  IF actor_role IS NULL OR actor_role NOT IN ('admin', 'operations', 'cashier') THEN
+  IF actor_role IS NULL OR actor_role NOT IN ('admin', 'cashier') THEN
     RAISE EXCEPTION 'physical_collection_forbidden' USING ERRCODE = '42501';
   END IF;
   RETURN NEW;
