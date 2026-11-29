@@ -41,8 +41,7 @@ export default function Layout() {
   const { user, logout } = useAuth();
 
   const role = user?.role || "מדריך";
-  const canOpen = item => item.path === '/cashregister'
-    ? Boolean(user?.role) : item.roles.includes(role);
+  const canOpen = item => item.roles.includes(role);
   const navItems = allNavItems.filter(canOpen);
 
   // Redirect if user tries to access a page they don't have access to

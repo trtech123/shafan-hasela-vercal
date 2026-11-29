@@ -36,7 +36,7 @@ export default function CashRegister() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const canPayOrder = ['admin', 'cashier', 'קופאי'].includes(user?.role) && validOrderId(user?.id);
-  const canPayPhysical = Boolean(user?.role) && validOrderId(user?.id);
+  const canPayPhysical = ['admin', 'קופאי', 'אחמ"ש'].includes(user?.role) && validOrderId(user?.id);
   const canUseLegacyManualSale = ['admin', 'cashier', 'קופאי', 'אחמ"ש'].includes(user?.role);
   const [activities, setActivities] = useState([]);
   const [products, setProducts] = useState([]);

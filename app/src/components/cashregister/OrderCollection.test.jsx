@@ -38,10 +38,10 @@ test.each(['admin', 'קופאי'])('%s sees physical choice but cannot pay while
   expect(state.direct).not.toHaveBeenCalled();
 });
 
-test.each(['אחמ"ש', 'instructor'])('%s sees physical order collection without gaining cash or digital access', async role => {
+test('shift manager sees physical order collection without cash or digital access', async () => {
   vi.stubEnv('VITE_PELECARD_PHYSICAL_ENABLED', 'true');
   vi.stubEnv('VITE_PELECARD_PHYSICAL_DIRECT_ENABLED', 'true');
-  state.role = role;
+  state.role = 'אחמ"ש';
   state.invoke.mockResolvedValue({ data: view(), error: null });
   state.availability.mockResolvedValue({ visible: true, ready: false, route: 'direct' });
   render(<OrderCollection orderId={orderId} />);
@@ -49,6 +49,17 @@ test.each(['אחמ"ש', 'instructor'])('%s sees physical order collection withou
   expect(screen.getByRole('button', { name: /שלם במסופון פיזי/ })).toBeDisabled();
   expect(screen.queryByRole('button', { name: /שלם באשראי דיגיטלי/ })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /רשום תשלום והפק מסמך/ })).not.toBeInTheDocument();
+});
+
+test('instructor cannot initiate any order collection method from a direct link', async () => {
+  vi.stubEnv('VITE_PELECARD_PHYSICAL_ENABLED', 'true');
+  state.role = 'instructor';
+  const availabilityCalls = state.availability.mock.calls.length;
+  render(<OrderCollection orderId={orderId} />);
+  expect(screen.getByText(/אין הרשאה לגבייה/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /שלם במסופון פיזי/ })).not.toBeInTheDocument();
+  expect(state.invoke).not.toHaveBeenCalled();
+  expect(state.availability.mock.calls.length).toBe(availabilityCalls);
 });
 
 test('scheduled order shows saved total and balance without creating a cart', async () => {

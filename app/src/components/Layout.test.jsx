@@ -83,14 +83,14 @@ test('an instructor cannot open customer management', () => {
   expect(screen.getByRole('heading', { name: 'לוח זמנים' })).toBeInTheDocument();
 });
 
-test('an authenticated instructor can open the cashier for physical collection', () => {
+test('an instructor cannot open the cashier through navigation or a direct URL', () => {
   currentRole = 'מדריך';
   render(<MemoryRouter initialEntries={['/cashregister']}><Routes><Route element={<Layout />}>
     <Route path="/cashregister" element={<h1>קופה פיזית</h1>} />
     <Route path="/schedule" element={<h1>לוח זמנים</h1>} />
   </Route></Routes></MemoryRouter>);
-  expect(screen.getByRole('link', { name: 'קופה' })).toHaveAttribute('href', '/cashregister');
-  expect(screen.getByRole('heading', { name: 'קופה פיזית' })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'קופה' })).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'לוח זמנים' })).toBeInTheDocument();
 });
 
 describe("Cafeteria product navigation", () => {
