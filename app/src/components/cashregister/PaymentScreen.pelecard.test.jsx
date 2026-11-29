@@ -23,6 +23,19 @@ function renderPayment(overrides = {}) {
 }
 
 describe("PaymentScreen payment-method separation", () => {
+  test("offers a no-details Pelecard walk-in route only behind its separate switch", () => {
+    const disabled = renderPayment({ pelecardEnabled: true });
+    fireEvent.click(screen.getByRole("button", { name: /פלאקארד/s }));
+    fireEvent.click(screen.getByTestId('cashier-pay'));
+    expect(screen.queryByRole('button', { name: 'מכירה מזדמנת ללא פרטי לקוח' })).not.toBeInTheDocument();
+    expect(disabled.onPelecard).not.toHaveBeenCalled();
+    cleanup();
+    const enabled = renderPayment({ pelecardEnabled: true, walkinEnabled: true });
+    fireEvent.click(screen.getByRole("button", { name: /פלאקארד/s }));
+    fireEvent.click(screen.getByTestId('cashier-pay'));
+    fireEvent.click(screen.getByRole('button', { name: 'מכירה מזדמנת ללא פרטי לקוח' }));
+    expect(enabled.onPelecard).toHaveBeenCalledExactlyOnceWith({ kind: 'walkin' });
+  });
   test("explains disabled cash and check before confirmation", () => {
     const props = renderPayment({ noncardEnabled: { cash: false, check: false } });
     expect(screen.getByRole('button', { name: /מזומן.*עדיין לא פעיל/s })).toBeDisabled();
@@ -45,6 +58,14 @@ describe("PaymentScreen payment-method separation", () => {
     expect(props.onConfirm).toHaveBeenCalledWith('מזומן', expect.objectContaining({
       document_type: 'invoice-receipt', billing: expect.objectContaining({ email: 'club@example.com' }),
     }));
+  });
+  test("accepts cash for a walk-in without personal fields only when enabled", () => {
+    const props = renderPayment({ walkinCashEnabled: true });
+    fireEvent.click(screen.getByRole("button", { name: /מזומן/ }));
+    fireEvent.click(screen.getByTestId('cashier-pay'));
+    fireEvent.click(screen.getByRole('button', { name: 'קבל מזומן — מכירה מזדמנת' }));
+    expect(props.onConfirm).toHaveBeenCalledExactlyOnceWith('מזומן', {
+      billing: { kind: 'walkin' }, document_type: 'invoice-receipt', reference_document_id: null });
   });
   test("does not offer external credit as a new payment", () => {
     const props = renderPayment();

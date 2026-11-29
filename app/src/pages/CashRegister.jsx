@@ -35,9 +35,9 @@ export default function CashRegister() {
   const collectionOrderId = new URLSearchParams(location.search).get('orderId');
   const navigate = useNavigate();
   const { user } = useAuth();
-  const canPayOrder = (user?.role === 'admin' || user?.role === 'קופאי') && validOrderId(user?.id);
+  const canPayOrder = ['admin', 'cashier', 'קופאי'].includes(user?.role) && validOrderId(user?.id);
   const canPayPhysical = Boolean(user?.role) && validOrderId(user?.id);
-  const canUseLegacyManualSale = ['admin', 'קופאי', 'אחמ"ש'].includes(user?.role);
+  const canUseLegacyManualSale = ['admin', 'cashier', 'קופאי', 'אחמ"ש'].includes(user?.role);
   const [activities, setActivities] = useState([]);
   const [products, setProducts] = useState([]);
   const [catalogTab, setCatalogTab] = useState('service');
@@ -64,6 +64,7 @@ export default function CashRegister() {
   const checkRequestKey = useRef(null);
   const [manualSaleSaving, setManualSaleSaving] = useState(false);
   const [noncardEnabled, setNoncardEnabled] = useState({ cash: false, check: false });
+  const [walkinCashEnabled, setWalkinCashEnabled] = useState(false);
   const physicalFlag = import.meta.env.VITE_PELECARD_PHYSICAL_ENABLED === 'true';
   const physicalRoute = import.meta.env.VITE_PELECARD_PHYSICAL_DIRECT_ENABLED === 'true' ? 'direct' : 'hosted';
   const physicalAllowed = physicalAvailability?.visible === true && physicalAvailability.route === physicalRoute;
@@ -82,10 +83,14 @@ export default function CashRegister() {
     let active = true;
     supabase.functions.invoke('payper-noncard-collection', { body: { action: 'capabilities' } })
       .then(({ data, error }) => {
-        if (active && !error) setNoncardEnabled({
-          cash: data?.collectionEnabled?.cash === true,
-          check: data?.collectionEnabled?.check === true,
-        });
+        if (active && !error) {
+          const identifiedCash = data?.collectionEnabled?.cash === true;
+          const walkinCash = import.meta.env.VITE_POS_WALKIN_CASH_ENABLED === 'true' &&
+            data?.walkinCashEnabled === true;
+          setWalkinCashEnabled(walkinCash);
+          setNoncardEnabled({ cash: identifiedCash || walkinCash,
+            identifiedCash, check: data?.collectionEnabled?.check === true });
+        }
       })
       .catch(() => {});
     return () => { active = false; };
@@ -265,7 +270,7 @@ export default function CashRegister() {
       // existing route is only a read-only result or recovery screen.
       if (!result.canResume || !result.redirectUrl) navigate('/payment/pos', { state: { checkoutId: requestKey, cart } });
     } catch (reason) {
-      const safe = ['capability_disabled', 'catalog_item_unavailable', 'cart_invalid',
+      const safe = ['capability_disabled', 'walkin_disabled', 'catalog_item_unavailable', 'cart_invalid',
         'cart_line_invalid', 'cart_amount_invalid', 'discount_invalid', 'pos_payment_forbidden',
         'request_key_conflict', 'pos_payment_in_progress', 'billing_identity_required',
         'billing_email_required', 'accounting_site_invalid',
@@ -358,6 +363,7 @@ export default function CashRegister() {
         manualSaleSaving={manualSaleSaving}
         manualMethodsEnabled={canUseLegacyManualSale}
         noncardEnabled={noncardEnabled}
+        walkinCashEnabled={walkinCashEnabled && !linkedOrder?.id}
         onPelecard={handlePelecardStart}
         pelecardBusy={digitalBusy}
         paymentError={paymentError}
@@ -369,6 +375,8 @@ export default function CashRegister() {
         physicalTerminalEnabled={Boolean(physicalFlag && physicalReady &&
           canPayPhysical && canHostedCart && !linkedOrder?.id && !physicalBusy)}
         pelecardEnabled={canPayOrder && (Boolean(linkedOrder?.id)||canHostedCart)}
+        walkinEnabled={import.meta.env.VITE_POS_WALKIN_ENABLED === 'true' &&
+          canPayOrder && canHostedCart && !linkedOrder?.id}
         pelecardHint={linkedOrder?.id?'מעבר לתשלום ההזמנה השמורה; הסכום לפי ההזמנה':
           canHostedCart?'מחירי הקטלוג והסכום יאומתו בשרת לפני מעבר לפלאקארד':
           'תשלום פלאקארד דורש מחיר קטלוג קבוע וללא שינוי ידני; הנחה מחייבת מנהל'}

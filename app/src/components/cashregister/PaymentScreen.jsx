@@ -70,6 +70,8 @@ export default function PaymentScreen({
   pelecardBusy = false,
   paymentError = '',
   pelecardEnabled = false,
+  walkinEnabled = false,
+  walkinCashEnabled = false,
   pelecardHint,
   manualSaleSaving = false,
   manualMethodsEnabled = true,
@@ -193,9 +195,16 @@ export default function PaymentScreen({
   };
 
   const submitCash = () => {
-    if (billingReviewIssues(checkBilling).length > 0 ||
+    if (noncardEnabled.identifiedCash === false || billingReviewIssues(checkBilling).length > 0 ||
       !Number.isFinite(Number(cashReceived)) || Math.round(Number(cashReceived) * 100) < Math.round(total * 100)) return;
     onConfirm(CASH_METHOD, { billing: checkBilling, document_type: 'invoice-receipt', reference_document_id: null });
+  };
+  const submitWalkinCash = () => {
+    if (!walkinCashEnabled || manualSaleSaving ||
+      !Number.isFinite(Number(cashReceived)) ||
+      Math.round(Number(cashReceived) * 100) < Math.round(total * 100)) return;
+    onConfirm(CASH_METHOD, { billing: { kind: 'walkin' },
+      document_type: 'invoice-receipt', reference_document_id: null });
   };
 
   if (physicalTerminalState) {
@@ -288,11 +297,17 @@ export default function PaymentScreen({
         <p id="cash-receipt-help">סכום: {total.toFixed(2)} ₪ · אין צורך בכרטיס לקוח; פרטי החיוב נדרשים לחשבונית מס/קבלה מ־Payper.</p>
         <Field label="מזומן שהתקבל (₪)"><input className={inputCls} type="number" min={total} step="0.01" value={cashReceived} onChange={e => setCashReceived(e.target.value)} /></Field>
         {Number(cashReceived) >= total && <p>עודף: {((Math.round(Number(cashReceived) * 100) - Math.round(total * 100)) / 100).toFixed(2)} ₪</p>}
+        {walkinCashEnabled && <Button variant="outline" onClick={submitWalkinCash}
+          disabled={manualSaleSaving || !Number.isFinite(Number(cashReceived)) ||
+            Math.round(Number(cashReceived) * 100) < Math.round(total * 100)}>
+          קבל מזומן — מכירה מזדמנת
+        </Button>}
         <Field label="סוג לקוח"><select className={inputCls} value={checkBilling.kind} onChange={e => setCheckBilling({ ...checkBilling, kind: e.target.value })}><option value="person">יחיד</option><option value="organization">ארגון</option></select></Field>
         <Field label="שם לחיוב"><input className={inputCls} autoComplete="off" value={checkBilling.name} onChange={e => setCheckBilling({ ...checkBilling, name: e.target.value })} /></Field>
         <Field label="מספר זהות / חברה"><input className={inputCls} autoComplete="off" inputMode="numeric" value={checkBilling.identity} onChange={e => setCheckBilling({ ...checkBilling, identity: e.target.value })} /></Field>
         <Field label="דוא״ל למסמך"><input className={inputCls} autoComplete="off" type="email" value={checkBilling.email} onChange={e => setCheckBilling({ ...checkBilling, email: e.target.value })} /></Field>
-        <Button onClick={submitCash} disabled={manualSaleSaving || billingReviewIssues(checkBilling).length > 0 ||
+        <Button onClick={submitCash} disabled={manualSaleSaving || noncardEnabled.identifiedCash === false ||
+          billingReviewIssues(checkBilling).length > 0 ||
           !Number.isFinite(Number(cashReceived)) || Math.round(Number(cashReceived) * 100) < Math.round(total * 100)}>אשר קבלת מזומן</Button>
     </DialogContent>
   </Dialog>;
@@ -312,7 +327,10 @@ export default function PaymentScreen({
   const digitalBillingDialog = <Dialog open={digitalBillingOpen} onOpenChange={setDigitalBillingOpen}>
     <DialogContent dir="rtl" aria-describedby="digital-billing-help" className="max-h-[90vh] overflow-y-auto bg-slate-900 text-white">
       <DialogTitle>פרטי חיוב לתשלום דיגיטלי</DialogTitle>
-      <p id="digital-billing-help">אין צורך לבחור או לפתוח כרטיס לקוח בקופה. פרטי החיוב כאן נדרשים למסמך הרשמי ונשמרים עם ניסיון התשלום לפני המעבר לפלאקארד.</p>
+      <p id="digital-billing-help">אין צורך לבחור או לפתוח כרטיס לקוח בקופה. למכירה על שם לקוח מזוהה הזינו פרטי חיוב; למכירה מזדמנת רגילה בחרו במסלול הנפרד. התשלום יתבצע בדף המאובטח של פלאקארד.</p>
+      {walkinEnabled && <Button variant="outline" disabled={pelecardBusy} onClick={() => {
+        setDigitalBillingOpen(false); onPelecard({ kind: 'walkin' });
+      }}>מכירה מזדמנת ללא פרטי לקוח</Button>}
       <Field label="סוג לקוח"><select className={inputCls} value={checkBilling.kind} onChange={e => setCheckBilling({ ...checkBilling, kind: e.target.value })}><option value="person">יחיד</option><option value="organization">ארגון</option></select></Field>
       <Field label="שם לחיוב"><input className={inputCls} autoComplete="off" value={checkBilling.name} onChange={e => setCheckBilling({ ...checkBilling, name: e.target.value })} /></Field>
       <Field label="מספר זהות / חברה"><input className={inputCls} autoComplete="off" inputMode="numeric" value={checkBilling.identity} onChange={e => setCheckBilling({ ...checkBilling, identity: e.target.value })} /></Field>

@@ -8,14 +8,14 @@ const providerId=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
 const hostedPrefix='https://gateway20.pelecard.biz/PaymentGW?transactionId=';
 type Attempt={payment_id:string;amount_minor:number;currency:string;transaction_id:string;confirmation_key:string;hosted_state:string;hosted_expires_at:string|null};
 type View={paymentId:string;amountMinor:number;currency:string;status:string;saleId:string|null;receiptNumber:string|null;hostedState:string;hostedExpiresAt:string|null;redirectUrl:string|null;canVerify:boolean;dispatchStarted:boolean};
-type Billing={kind:string;name:string;identity:string;email:string};
+type Billing={kind:string;name?:string;identity?:string;email?:string};
 function validPersonIdentity(value:string):boolean {
   if(!/^[0-9]{9}$/.test(value)||value==='000000000')return false;
   return [...value].reduce((sum,digit,index)=>{const n=Number(digit)*(index%2===0?1:2);
     return sum+Math.floor(n/10)+n%10;},0)%10===0;
 }
 function validateBilling(billing:Billing):void {
-  const name=billing.name.trim(),identity=billing.identity.trim(),email=billing.email.trim();
+  const name=billing.name?.trim()??'',identity=billing.identity?.trim()??'',email=billing.email?.trim()??'';
   if(!['person','organization'].includes(billing.kind)||!name||name.length>200||
     !/^[0-9]{9}$/.test(identity)||identity==='000000000'||
     (billing.kind==='person'&&!validPersonIdentity(identity)))
@@ -96,11 +96,16 @@ export function createPosHandler(deps:PosDependencies){return async(request:Requ
         body.lines.some(line=>!line||typeof line!=='object'||Array.isArray(line)||Object.keys(line).sort().join(',')!=='id,kind,qty'||
           !uuid.test(String(line.id))||!['product','service'].includes(line.kind)||!Number.isSafeInteger(line.qty)||line.qty<1||line.qty>1000)||
         !body.billing||typeof body.billing!=='object'||Array.isArray(body.billing)||
-        Object.keys(body.billing).sort().join(',')!=='email,identity,kind,name'||
+        !['kind','email,identity,kind,name'].includes(Object.keys(body.billing).sort().join(','))||
         Object.values(body.billing).some(value=>typeof value!=='string'||value.length>320))
         throw new PaymentHttpError(400,'invalid_input');
       if(deps.read('PELECARD_POS_PAYMENTS_ENABLED')!=='true')throw new PaymentHttpError(503,'capability_disabled');
-      validateBilling(body.billing as Billing);
+      if((body.billing as Billing).kind==='walkin'){
+        if(Object.keys(body.billing).length!==1)throw new PaymentHttpError(400,'invalid_input');
+        if(deps.read('PAYPER_WALKIN_ENABLED')!=='true'||
+          !deps.read('PAYPER_DIRECT_API_KEY')?.trim()||!deps.read('PAYPER_DIRECT_API_USER')?.trim())
+          throw new PaymentHttpError(503,'walkin_disabled');
+      }else validateBilling(body.billing as Billing);
       stage='reservation';
       const reserved=await deps.reserve(actor.identity.id,String(body.requestKey),body.lines,body.discount,
         {...(body.billing as Billing),...(body.site === undefined ? {} : {site:String(body.site)})});
