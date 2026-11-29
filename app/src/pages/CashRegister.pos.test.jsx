@@ -55,13 +55,22 @@ describe('Cash Register hosted routes',()=>{
     fireEvent.click(screen.getByText('Physical'));
     expect(state.direct).not.toHaveBeenCalled();
   });
-  test.each(['אחמ"ש','instructor'])('%s can select physical checkout without gaining standalone digital access',async role=>{
+  test('shift manager can select physical checkout without gaining standalone digital access',async()=>{
     vi.stubEnv('VITE_PELECARD_PHYSICAL_ENABLED','true');
     vi.stubEnv('VITE_PELECARD_PHYSICAL_DIRECT_ENABLED','true');
-    state.role=role;
+    state.role='אחמ"ש';
     render(<CashRegister/>);await screen.findByText('add service');fireEvent.click(screen.getByText('add service'));
     fireEvent.click(screen.getByText('checkout'));fireEvent.click(screen.getByText('choose site'));
     expect(await screen.findByText('Physical')).toBeEnabled();
+    expect(screen.getByText('Pelecard')).toBeDisabled();
+  });
+  test('instructor cannot select physical or standalone digital checkout',async()=>{
+    vi.stubEnv('VITE_PELECARD_PHYSICAL_ENABLED','true');
+    vi.stubEnv('VITE_PELECARD_PHYSICAL_DIRECT_ENABLED','true');
+    state.role='instructor';
+    render(<CashRegister/>);await screen.findByText('add service');fireEvent.click(screen.getByText('add service'));
+    fireEvent.click(screen.getByText('checkout'));fireEvent.click(screen.getByText('choose site'));
+    expect(screen.queryByText('Physical')).not.toBeInTheDocument();
     expect(screen.getByText('Pelecard')).toBeDisabled();
   });
   test('unaccepted physical route is shown disabled while standalone digital remains available',async()=>{
