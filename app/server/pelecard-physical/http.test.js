@@ -60,7 +60,7 @@ test('standalone CT20 is blocked without a verified sale site while order collec
     workstationCode: 'FRONT_DESK', orderId: paymentId, amountMinor: 100 }))).status, 201);
   assert.equal(s.calls[0][0], 'startOrder');
 });
-test('physical actions admit every authenticated application role', async () => {
+test('physical actions admit staff collection roles and reject instructors before reservation', async () => {
   const s = setup();
   s.deps.hostedEnabled = true;
   s.deps.hostedInitEnabled = true;
@@ -73,7 +73,35 @@ test('physical actions admit every authenticated application role', async () => 
   assert.equal(s.calls[0][0], 'startOrder');
   s.deps.authenticate = async () => ({ id: actor.id, role: 'instructor' });
   assert.equal((await createPhysicalHttpHandler(s.deps)(s.request({ action: 'prepareOrder',
-    requestKey, workstationCode: 'FRONT_DESK', orderId: paymentId, amountMinor: 1500 }))).status, 201);
+    requestKey, workstationCode: 'FRONT_DESK', orderId: paymentId, amountMinor: 1500 }))).status, 403);
+  assert.equal(s.calls.length, 2);
+});
+
+test('instructors cannot prepare, open or dispatch physical payments but may inspect an existing attempt', async () => {
+  const s = setup();
+  s.deps.authenticate = async () => ({ id: actor.id, role: 'instructor' });
+  s.deps.posEnabled = true;
+  s.deps.hostedEnabled = true;
+  s.deps.hostedInitEnabled = true;
+  s.deps.directUiEnabled = true;
+  s.deps.dispatchEnabled = true;
+  s.deps.payperEnabled = true;
+  s.deps.cloudWorkerEnabled = true;
+  s.deps.workerMaxMs = 360_000;
+  s.deps.enqueueDirect = async id => s.calls.push(['enqueue', id]);
+  const handler = createPhysicalHttpHandler(s.deps);
+  for (const body of [
+    { action: 'prepareOrder', requestKey, workstationCode: 'FRONT_DESK', orderId: paymentId, amountMinor: 100 },
+    { action: 'prepare', requestKey, workstationCode: 'FRONT_DESK', cart: {}, billing: {} },
+    { action: 'openHosted', requestKey },
+    { action: 'enqueueDirect', requestKey },
+  ]) assert.equal((await handler(s.request(body))).status, 403);
+  assert.deepEqual(s.calls, []);
+  assert.deepEqual(await (await handler(s.request({ action: 'capability' }))).json(),
+    { visible: false, ready: false, route: 'direct', registerReady: false });
+  assert.equal((await handler(s.request({ action: 'status', requestKey }))).status, 200);
+  assert.equal((await handler(s.request({ action: 'verify', requestKey }))).status, 200);
+  assert.deepEqual(s.calls, [['verify', paymentId]]);
 });
 test('order preparation passes only the order identity and requested amount to the physical workflow', async () => {
   const s = setup();
@@ -93,7 +121,7 @@ test('status and verify cannot dispatch a financial request', async () => {
   assert.equal((await createPhysicalHttpHandler(s.deps)(s.request({ action: 'verify', requestKey }))).status, 200);
   assert.deepEqual(s.calls, [['verify', paymentId]]);
 });
-test('direct enqueue awaits durable acknowledgement for every authenticated role', async () => {
+test('direct enqueue awaits durable acknowledgement for an authorized collection role', async () => {
   const s = setup();
   s.deps.testActorId = '55555555-5555-4555-8555-555555555555';
   s.deps.dispatchEnabled = true;
@@ -153,7 +181,7 @@ test('staff can list enabled workstation assignments without credentials', async
   assert.deepEqual(await response.json(), [{ registerNumber: '004', workstationCode: 'FRONT_DESK', label: 'CT20 front', model: 'CT20' }]);
 });
 
-test('direct capability is visible to every authenticated role and stays disabled before dispatch approval', async () => {
+test('direct capability is visible to collection roles and stays disabled before dispatch approval', async () => {
   const s = setup();
   const handler = createPhysicalHttpHandler(s.deps);
   s.deps.directUiEnabled = true;

@@ -16,6 +16,15 @@ describe('physical POS checkout', () => {
   beforeEach(() => { localStorage.clear(); vi.mocked(requestPhysicalPayment).mockReset();
     vi.mocked(supabase.functions.invoke).mockReset(); auth.role = 'admin'; });
   afterEach(() => cleanup());
+  test('instructor cannot reach physical payment controls by direct URL', () => {
+    auth.role = 'instructor';
+    localStorage.setItem('pelecard.physicalPending.v1', JSON.stringify({
+      requestKey: '22222222-2222-4222-8222-222222222222', orderId: null }));
+    render(<MemoryRouter initialEntries={['/payment/physical']}><PhysicalPayment /></MemoryRouter>);
+    expect(screen.getByText(/אין הרשאה לגבייה/)).toBeTruthy();
+    expect(requestPhysicalPayment).not.toHaveBeenCalled();
+    expect(localStorage.getItem('pelecard.physicalPending.v1')).not.toBeNull();
+  });
   test('operations role can inspect an existing physical attempt without starting another', async () => {
     auth.role = 'operations';
     localStorage.setItem('pelecard.physicalPending.v1', JSON.stringify({

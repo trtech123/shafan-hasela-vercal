@@ -31,7 +31,7 @@ const collect = async body => {
 
 export default function OrderCollection({ orderId }) {
   const { user } = useAuth();
-  const allowed = Boolean(user?.role);
+  const allowed = ['admin', 'אחמ"ש', 'קופאי', 'cashier', 'operations'].includes(user?.role);
   const nonphysicalAllowed = ['admin', 'קופאי', 'cashier'].includes(user?.role);
   const [view, setView] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -151,7 +151,7 @@ export default function OrderCollection({ orderId }) {
     } finally { locked.current = false; setBusy(false); }
   };
 
-  if (!allowed) return <p dir="rtl" className="p-6">יש להתחבר כדי לפתוח גבייה להזמנה.</p>;
+  if (!allowed) return <p dir="rtl" className="p-6">אין הרשאה לגבייה להזמנה זו.</p>;
   if (!validId(orderId)) return <p dir="rtl" className="p-6">מזהה ההזמנה אינו תקין.</p>;
   return <main dir="rtl" className="mx-auto max-w-2xl space-y-5 p-6 text-slate-900">
     <Link to="/schedule" className="text-primary underline">חזרה ללוח הזמנים</Link>
