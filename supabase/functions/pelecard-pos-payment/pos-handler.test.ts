@@ -56,6 +56,12 @@ describe('POS Edge payment boundary',()=>{
     expect((await s.post({...prepared,site:'לא קיים'})).status).toBe(400);
     expect(s.reserve).not.toHaveBeenCalled();
   });
+  test('passes an explicit Via Ferrata POS site to the atomic reservation',async()=>{
+    const s=setup();
+    expect((await s.post({...prepared,site:'ויה פרטה'})).status).toBe(201);
+    expect(s.reserve).toHaveBeenCalledWith(actorId,requestKey,prepared.lines,null,
+      {...prepared.billing,site:'ויה פרטה'});
+  });
   test.each(['operations','instructor'])('%s cannot reserve or see payment status',async role=>{
     const s=setup(role);expect((await s.post(prepared)).status).toBe(403);expect(s.reserve).not.toHaveBeenCalled();
   });
