@@ -21,9 +21,9 @@ if ($env:PGPASSWORD -or $env:PGPASSFILE -or $env:PGSERVICE) {
   throw 'STOP: remove PGPASSWORD, PGPASSFILE and PGSERVICE; use the hidden -W prompt.'
 }
 if ((Get-FileHash -LiteralPath $migration007 -Algorithm SHA256).Hash -ne
-    '69181C17348D1DACCC590F3C059F5C52DB547525BE201129D2813524FDC4B69D' -or
+    'AE0B94B975FED0E18FD9472F2D9966CC52A04D2337B60D3569D8AA3B255205CD' -or
     (Get-FileHash -LiteralPath $migration008 -Algorithm SHA256).Hash -ne
-    '1F7D0895D962A2724022F00B885574FA56CDAF3197C9A1CC38C5B4C734797DAA') {
+    '0D7247113565B24A36F4B69AE4A2AA966968E387555B7EF0734554635AA9CB72') {
   throw 'STOP: migration source differs from the atomic offline rehearsal.'
 }
 $auditDir = Get-Item -LiteralPath $auditRoot
