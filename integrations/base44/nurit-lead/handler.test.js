@@ -20,11 +20,13 @@ test('forwards a signed lead to the existing receiver and preserves duplicate se
     now: () => now, ingest: async ({ lead }) => {
       assert.equal(lead.fullName, 'לקוח בדיקה');
       assert.equal(lead.source, 'landing_page');
+      if (calls === 0) assert.equal(lead.inquiry, 'שאלה ראשונה\nשאלה שנייה');
       return { created: calls++ === 0 };
     } });
   const sender = createNuritLeadSender({ secret, now: () => now,
     fetcher: (_, options) => receiver(new Request('https://receiver.invalid/', options)) });
-  assert.deepEqual(await (await sender(request())).json(), { accepted: true, duplicate: false });
+  assert.deepEqual(await (await sender(request({ inquiry: 'שאלה ראשונה\nשאלה שנייה' }))).json(),
+    { accepted: true, duplicate: false });
   assert.deepEqual(await (await sender(request())).json(), { accepted: true, duplicate: true });
 });
 

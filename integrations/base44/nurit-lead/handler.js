@@ -6,6 +6,8 @@ const encoder = new TextEncoder();
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const text = (value, max) => typeof value === 'string' && value.trim().length > 0 &&
   value.trim().length <= max && !/[\x00-\x1f\x7f]/.test(value);
+const inquiryText = value => typeof value === 'string' && value.trim().length > 0 &&
+  value.trim().length <= 2000 && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value);
 const cors = { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type', Vary: 'Origin', 'Cache-Control': 'no-store' };
 const json = (body, status) => new Response(JSON.stringify(body), {
@@ -28,7 +30,7 @@ export function createNuritLeadSender({ secret, fetcher = fetch, now = () => new
     } catch { return json({ accepted: false }, 400); }
     if (!input || typeof input !== 'object' || !uuid.test(input.submissionId ?? '') ||
       !text(input.name, 200) || !text(input.phone, 40) || !text(input.topic, 200) ||
-      (input.inquiry != null && input.inquiry !== '' && !text(input.inquiry, 2000)))
+      (input.inquiry != null && input.inquiry !== '' && !inquiryText(input.inquiry)))
       return json({ accepted: false }, 400);
     const payload = { formId: 'nurit-team-building', submissionId: input.submissionId,
       submittedAt: now().toISOString(), pageUrl: `${origin}/`,
