@@ -5,16 +5,19 @@ param(
   [string]$PhysicalBackupUtc = '2026-11-29T17:33:37Z',
   [switch]$Details,
   [switch]$Drift,
-  [switch]$Poststate
+  [switch]$Poststate,
+  [switch]$InterruptedPoststate
 )
 
 $ErrorActionPreference = 'Stop'
-if (@($Details, $Drift, $Poststate).Where({ [bool]$_ }).Count -gt 1) {
-  throw 'Choose Details, Drift or Poststate, not more than one.'
+if (@($Details, $Drift, $Poststate, $InterruptedPoststate).Where({ [bool]$_ }).Count -gt 1) {
+  throw 'Choose one read-only report switch.'
 }
 $worktrees = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
 $psql = Join-Path $worktrees 'payment-integration-20261122\.tmp\postgresql-17-fast\pgsql\bin\psql.exe'
-$query = Join-Path $PSScriptRoot $(if ($Poststate) {
+$query = Join-Path $PSScriptRoot $(if ($InterruptedPoststate) {
+  'standalone-pos-interrupted-poststate.sql'
+} elseif ($Poststate) {
   'standalone-pos-postcheck.sql'
 } elseif ($Details) {
   'standalone-pos-unresolved-details.sql'
@@ -44,7 +47,9 @@ if (-not $auditDir.PSIsContainer -or
   -not ($auditDir.Attributes -band [IO.FileAttributes]::Encrypted)) {
   throw 'The audit directory must be EFS encrypted.'
 }
-$prefix = if ($Poststate) { 'standalone-pos-postcheck' } elseif ($Details) {
+$prefix = if ($InterruptedPoststate) { 'standalone-pos-interrupted-poststate' } elseif ($Poststate) {
+  'standalone-pos-postcheck'
+} elseif ($Details) {
   'standalone-pos-unresolved'
 } elseif ($Drift) {
   'standalone-pos-backup-drift'
@@ -82,6 +87,10 @@ try {
     -c 'BEGIN READ ONLY' -f $query -c 'ROLLBACK' | Tee-Object -FilePath $auditPath
   if ($LASTEXITCODE -ne 0) {
     throw "STOP: Production read-only preflight failed. Audit: $auditPath"
+  }
+  if ($InterruptedPoststate -and -not (Select-String -LiteralPath $auditPath -SimpleMatch `
+      'PASS: interrupted transaction left no committed POS migration or financial drift' -Quiet)) {
+    throw "STOP: interrupted migration poststate did not pass. Audit: $auditPath"
   }
   Write-Host "PASS: all SELECT statements executed read-only. Audit: $auditPath"
   Write-Host 'PASS means execution only; review each result before any migration or deployment.'

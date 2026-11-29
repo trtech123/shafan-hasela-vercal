@@ -61,6 +61,13 @@ try {
   }
   if (atomicPos) {
     current = 'atomic POS 007/008 rollback rehearsal on current full schema';
+    const interruptedSql = await readFile(new URL(
+      '../../scripts/payments/standalone-pos-interrupted-poststate.sql', import.meta.url), 'utf8');
+    const interruptedRow = (await db.query(interruptedSql)).rows[0];
+    assert.equal(interruptedRow.migration_007_function_absent, true);
+    assert.equal(interruptedRow.migration_008_function_absent, true);
+    assert.equal(interruptedRow.pos_site_columns_absent, true);
+    assert.equal(interruptedRow.migration_triggers_absent, true);
     const atomicBundle = await buildAtomicPosSql({ includeProductionGates:false });
     assert.equal((atomicBundle.match(/^BEGIN;\s*$/gm) ?? []).length,1);
     assert.equal((atomicBundle.match(/^COMMIT;\s*$/gm) ?? []).length,1);

@@ -62,9 +62,23 @@ try {
   }
   foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name,$settings[$name],'Process') }
   [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
-  & $psql -X -W -v ON_ERROR_STOP=1 -P pager=off -f $bundle -f $postcheck 2>&1 |
-    Tee-Object -FilePath $releaseAudit
-  if ($LASTEXITCODE -ne 0) {
+  # Windows PowerShell 5.1 wraps native stderr (including PostgreSQL NOTICE)
+  # as NativeCommandError when 2>&1 is piped under ErrorActionPreference=Stop.
+  # Let the native process finish; ON_ERROR_STOP and its exit code remain the
+  # authority for SQL errors, including failures before COMMIT.
+  $savedErrorActionPreference = $ErrorActionPreference
+  $psqlExitCode = $null
+  try {
+    $ErrorActionPreference = 'Continue'
+    $global:LASTEXITCODE = $null
+    & $psql -X -W -v ON_ERROR_STOP=1 -P pager=off -f $bundle -f $postcheck 2>&1 |
+      ForEach-Object { if ($_ -is [Management.Automation.ErrorRecord]) { $_.Exception.Message } else { $_ } } |
+      Tee-Object -FilePath $releaseAudit -ErrorAction Stop
+    $psqlExitCode = $LASTEXITCODE
+  } finally {
+    $ErrorActionPreference = $savedErrorActionPreference
+  }
+  if ($null -eq $psqlExitCode -or $psqlExitCode -ne 0) {
     throw "STOP: atomic release failed. Do not retry or deploy. Audit: $releaseAudit"
   }
   Write-Host "PASS: atomic 007/008 and postcheck. Audit: $releaseAudit"
