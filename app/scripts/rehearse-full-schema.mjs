@@ -221,6 +221,16 @@ try {
       attribution: { pagePath: '/', pageUrl: 'https://example.invalid/' },
     })])).rows[0].result;
   assert.equal(leadResult.created, true, 'the landing lead RPC must still insert a lead');
+  const leadReplay = (await db.query(`SELECT public.ingest_landing_lead($1,$2,$3,$4::jsonb) AS result`,
+    ['customer-type-rehearsal', leadKey, 'b'.repeat(64), JSON.stringify({
+      source: 'landing_page', fullName: 'Synthetic Lead', phone: '0501234567',
+      attribution: { pagePath: '/', pageUrl: 'https://example.invalid/' },
+    })])).rows[0].result;
+  assert.deepEqual(leadReplay, { created: false, leadId: leadResult.leadId },
+    'replaying the same Base44 submission must return its original lead');
+  assert.equal((await db.query(`SELECT count(*)::int AS count FROM public.landing_lead_submissions
+    WHERE submission_key=$1`, [leadKey])).rows[0].count, 1,
+    'a replay must not create a second submission');
   const leadType = (await db.query('SELECT customer_type FROM public.leads WHERE id=$1',
     [leadResult.leadId])).rows[0].customer_type;
   assert.equal(leadType, null, 'landing leads must remain unclassified unless explicitly classified');
