@@ -834,6 +834,82 @@ try {
     assert.deepEqual(privileges, { user_can_reserve: false, anon_can_stage: false },
       'only the service role may use journal transitions');
   }
+  current = 'standalone cash site and uncertainty on full schema';
+  const siteProduct = '00000000-0000-4000-8000-000000000096';
+  const siteRequest = '00000000-0000-4000-8000-000000000097';
+  await db.query("INSERT INTO public.products(id,name,price,site) VALUES($1,'Test product',1,'עכו')",
+    [siteProduct]);
+  const siteCart = JSON.stringify([{ kind: 'product', id: siteProduct, qty: 1 }]);
+  const siteBilling = JSON.stringify({ kind: 'person', name: 'Test Customer',
+    identity: '123456782', email: 'test@example.invalid' });
+  const collectSite = `SELECT public.record_payper_noncard_sale($1,$2,'cash',$3,NULL,NULL,
+    $4,'invoice-receipt',NULL,100) AS result`;
+  const siteSale = (await db.query(collectSite, [cashier, siteRequest, siteCart, siteBilling])).rows[0].result;
+  assert.equal(siteSale.created, true);
+  assert.deepEqual((await db.query(`SELECT p.pos_site AS payment_site,s.pos_site AS sale_site,
+    l.source_facts->>'site' AS document_site
+    FROM public.payment_transactions p JOIN public.sales s ON s.id=p.sale_id
+    JOIN public.payper_document_ledger l ON l.payment_id=p.id WHERE p.id=$1`,
+  [siteSale.paymentId])).rows[0], { payment_site: 'עכו', sale_site: 'עכו', document_site: 'עכו' });
+  assert.equal((await db.query(collectSite, [cashier, siteRequest, siteCart, siteBilling])).rows[0].result.created,
+    false, 'the original request key returns the same sale');
+  const independentSale = (await db.query(collectSite,
+    [cashier, '00000000-0000-4000-8000-000000000098', siteCart,
+      siteBilling])).rows[0].result;
+  assert.equal(independentSale.created, true,
+    'a separate checkout key must not inherit an old document hold');
+  current = 'hosted checkout must scope unresolved attempts to the same cart';
+  const independentCashier = '00000000-0000-4000-8000-000000000099';
+  const otherSiteProduct = '00000000-0000-4000-8000-000000000100';
+  await db.query('INSERT INTO auth.users(id,email) VALUES($1,$2)',
+    [independentCashier, 'independent@example.invalid']);
+  await db.query("UPDATE public.profiles SET role='cashier' WHERE id=$1", [independentCashier]);
+  await db.query("INSERT INTO public.products(id,name,price,site) VALUES($1,'Other test product',1,'עכו')",
+    [otherSiteProduct]);
+  const reserveHosted = `SELECT public.reserve_pos_pelecard($1,$2,$3,NULL,$4) AS result`;
+  const frozenBilling = JSON.stringify({ kind: 'person', name: 'Test Customer',
+    identity: '123456782', email: 'test@example.invalid' });
+  const firstHostedCart = JSON.stringify([{ id: siteProduct, kind: 'product', qty: 1 }]);
+  const otherHostedCart = JSON.stringify([{ id: otherSiteProduct, kind: 'product', qty: 1 }]);
+  const firstHostedKey = '00000000-0000-4000-8000-000000000101';
+  const firstHosted = (await db.query(reserveHosted,
+    [independentCashier, firstHostedKey, firstHostedCart, frozenBilling])).rows[0].result;
+  assert.equal(firstHosted.created, true);
+  assert.equal((await db.query(reserveHosted,
+    [independentCashier, firstHostedKey, firstHostedCart, frozenBilling])).rows[0].result.created,
+    false, 'the original request key must recover only its original attempt');
+  const secondHosted = (await db.query(reserveHosted,
+    [independentCashier, '00000000-0000-4000-8000-000000000102', otherHostedCart,
+      frozenBilling])).rows[0].result;
+  assert.equal(secondHosted.created, true, 'an unrelated cart must not inherit the first hold');
+  let sameCheckoutBlocked = false;
+  try {
+    await db.query(collectSite, [independentCashier, firstHostedKey, firstHostedCart,
+      frozenBilling]);
+  } catch (error) { sameCheckoutBlocked = /pos_payment_in_progress/.test(error.message); }
+  assert.equal(sameCheckoutBlocked, true,
+    'switching to cash with the same checkout key cannot bypass an unresolved card attempt');
+  current = 'read-only standalone Production preflight query compatibility';
+  await db.exec(await readFile(new URL('../../scripts/payments/standalone-pos-site-preflight.sql',
+    import.meta.url), 'utf8'));
+  await db.exec(await readFile(new URL('../../scripts/payments/standalone-pos-unresolved-details.sql',
+    import.meta.url), 'utf8'));
+  current = 'standalone site privilege and trigger gates';
+  const siteSecurity = (await db.query(`SELECT
+    has_function_privilege('anon',
+      'public.verified_standalone_product_site(jsonb)','EXECUTE') AS anon_site_execute,
+    has_function_privilege('authenticated',
+      'public.verified_standalone_product_site(jsonb)','EXECUTE') AS staff_site_execute,
+    has_function_privilege('authenticated',
+      'public.freeze_standalone_payment_site()','EXECUTE') AS staff_freeze_execute,
+    (SELECT count(*)::int FROM pg_trigger WHERE tgname IN
+      ('guard_standalone_checkout_noncard','guard_standalone_checkout_hosted',
+       'guard_standalone_checkout_physical','freeze_standalone_payment_site',
+       'copy_standalone_sale_site','copy_standalone_payper_site',
+       'zz_protect_standalone_payment_site','zz_protect_standalone_sale_site')
+       AND tgenabled='O') AS enabled_triggers`)).rows[0];
+  assert.deepEqual(siteSecurity, { anon_site_execute: false, staff_site_execute: false,
+    staff_freeze_execute: false, enabled_triggers: 8 });
   current = 'monthly financial report authorization and completed-payment totals';
   await db.query("SELECT set_config('app.test_uid',$1,false)", [cashier]);
   await db.query("UPDATE public.profiles SET role='cashier' WHERE id=$1", [cashier]);

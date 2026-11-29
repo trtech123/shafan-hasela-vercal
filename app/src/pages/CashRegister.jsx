@@ -9,10 +9,12 @@ import PaymentScreen from "@/components/cashregister/PaymentScreen";
 import ReceiptScreen from "@/components/cashregister/ReceiptScreen";
 import OrderCollection from "@/components/cashregister/OrderCollection";
 import { calculateCheckoutTotals } from "@/payments/pelecardPayments";
-import { posCheckoutRequestKey, posPendingKeyForActor, startPosCheckout, posPaymentErrorMessage } from '@/payments/posPayments';
+import { posPendingKeyForActor, startPosCheckout, posPaymentErrorMessage } from '@/payments/posPayments';
+import { standaloneCheckoutRequestKey, standalonePendingKeyForActor } from '@/payments/standaloneCheckout';
 import { validOrderId } from '@/payments/orderPayments';
 import { getPhysicalAvailability, startDirectPhysical, startHostedPhysical } from '@/payments/physical/client';
 import { buildStandaloneCheckout } from "@/payments/standaloneCart";
+import { verifiedStandaloneSite } from "@/payments/standaloneSite";
 import { useAuth } from "@/lib/AuthContext";
 import { BRAND } from "@/lib/orderDocText";
 import { filterProducts } from "@/lib/productCatalog";
@@ -35,9 +37,9 @@ export default function CashRegister() {
   const collectionOrderId = new URLSearchParams(location.search).get('orderId');
   const navigate = useNavigate();
   const { user } = useAuth();
-  const canPayOrder = (user?.role === 'admin' || user?.role === 'קופאי') && validOrderId(user?.id);
-  const canPayPhysical = ['admin', 'קופאי', 'אחמ"ש'].includes(user?.role) && validOrderId(user?.id);
-  const canUseLegacyManualSale = ['admin', 'קופאי', 'אחמ"ש'].includes(user?.role);
+  const canPayOrder = ['admin', 'cashier', 'קופאי'].includes(user?.role) && validOrderId(user?.id);
+  const canPayPhysical = ['admin', 'cashier', 'קופאי'].includes(user?.role) && validOrderId(user?.id);
+  const canUseLegacyManualSale = ['admin', 'cashier', 'קופאי'].includes(user?.role);
   const [activities, setActivities] = useState([]);
   const [products, setProducts] = useState([]);
   const [catalogTab, setCatalogTab] = useState('service');
@@ -65,17 +67,19 @@ export default function CashRegister() {
   const [manualSaleSaving, setManualSaleSaving] = useState(false);
   const [noncardEnabled, setNoncardEnabled] = useState({ cash: false, check: false });
   const physicalFlag = import.meta.env.VITE_PELECARD_PHYSICAL_ENABLED === 'true';
+  const standalonePhysicalGate = import.meta.env.VITE_STANDALONE_CT20_ENABLED === 'true';
   const physicalRoute = import.meta.env.VITE_PELECARD_PHYSICAL_DIRECT_ENABLED === 'true' ? 'direct' : 'hosted';
   const physicalAllowed = physicalAvailability?.visible === true && physicalAvailability.route === physicalRoute;
   const physicalReady = physicalAllowed && physicalAvailability.ready === true;
 
   useEffect(() => {
-    if (collectionOrderId || screen !== 'payment' || !canPayPhysical || !physicalFlag) return;
+    if (collectionOrderId || screen !== 'payment' || !canPayPhysical ||
+      !physicalFlag || !standalonePhysicalGate) return;
     let active = true;
     getPhysicalAvailability(supabase).then(value => { if (active) setPhysicalAvailability(value); })
       .catch(() => { if (active) setPhysicalAvailability(null); });
     return () => { active = false; };
-  }, [collectionOrderId, screen, canPayPhysical, physicalFlag]);
+  }, [collectionOrderId, screen, canPayPhysical, physicalFlag, standalonePhysicalGate]);
 
   useEffect(() => {
     if (collectionOrderId || screen !== 'payment' || !canPayOrder || !supabase.functions?.invoke) return;
@@ -103,7 +107,7 @@ export default function CashRegister() {
         toast.error('שגיאה בטעינת הפעילויות');
       }
       setActivities(data ?? []);
-      const {data:productRows,error:productError}=await supabase.from('products').select('id,name,price,image_url,status,cafeteria_category').eq('status','פעיל');
+      const {data:productRows,error:productError}=await supabase.from('products').select('id,name,price,site,image_url,status,cafeteria_category').eq('status','פעיל');
       if(productError)toast.error('שגיאה בטעינת המוצרים');
       setProducts(productRows??[]);
 
@@ -159,12 +163,13 @@ export default function CashRegister() {
   const checkoutTotals = calculateCheckoutTotals(cartItems, appliedDiscount);
   const { subtotal, discountAmount, total } = checkoutTotals;
   const discountValid = checkoutTotals.valid;
+  const standaloneSite = verifiedStandaloneSite(cartItems);
   let hostedPreview=null;
   try{
     hostedPreview=buildStandaloneCheckout(cartItems.map(item=>({kind:item.kind,id:item.id,qty:item.qty})),
       cartItems.map(item=>({kind:item.kind,id:item.id,name:item.name,price:Number(item.catalogPrice),status:'פעיל'})));
   }catch{/* The server makes the final eligibility decision. */}
-  const canHostedCart=cartItems.length>0&&discountValid&&(!appliedDiscount||user?.role==='admin')&&
+  const canHostedCart=Boolean(standaloneSite)&&accountingSite===standaloneSite&&discountValid&&(!appliedDiscount||user?.role==='admin')&&
     hostedPreview&&cartItems.every((item,index)=>Number(item.customPrice)===hostedPreview.items[index].customPrice);
   const productCategories = [...new Set(products.map(item => item.cafeteria_category).filter(Boolean))]
     .sort((a, b) => a.localeCompare(b, 'he'));
@@ -173,6 +178,17 @@ export default function CashRegister() {
   const visibleProducts = filterProducts(products, { cafeteria: null, category: productCategory, search: productSearch });
   const visibleActivities = activityCategory === 'all' ? activities
     : activities.filter(item => item.category === activityCategory);
+
+  const checkoutKeyForCart = cart => {
+    const actorId = user?.id;
+    const sharedKey = standalonePendingKeyForActor(actorId);
+    const requestKey = standaloneCheckoutRequestKey(actorId, cart,
+      sharedKey ? sessionStorage.getItem(sharedKey) : null,
+      sessionStorage.getItem(posPendingKeyForActor(actorId)));
+    if (!requestKey) throw new Error('standalone_checkout_identity_unavailable');
+    sessionStorage.setItem(sharedKey, JSON.stringify({ actorId, cart: JSON.stringify(cart), requestKey }));
+    return requestKey;
+  };
 
   const handlePaymentConfirm = async (method, paymentDetails = null) => {
     if (method !== "מזומן" && method !== "צ'ק") {
@@ -183,10 +199,21 @@ export default function CashRegister() {
       toast.error('אמצעי תשלום זה אינו זמין לתפקיד זה');
       return;
     }
-    if (manualSaleSubmitted.current) return;
+    if (!standaloneSite && !linkedOrder?.id) {
+      toast.error('לסל זה אין מתחם מאומת בקטלוג. אין לקבל תשלום לפני תיקון שיוך הפריטים.');
+      return;
+    }
+    if (manualSaleSubmitted.current) {
+      toast.error('מצב התשלום הקודם דורש בדיקה לפני ניסיון נוסף.');
+      return;
+    }
     if (!linkedOrder?.id) {
       try { requireAccountingSite(accountingSite); }
       catch { toast.error('בחרו אתר מכירה לפני תחילת התשלום'); return; }
+      if (accountingSite !== standaloneSite) {
+        toast.error('אתר המכירה אינו תואם לאתר הפריט. תקנו את הסל לפני ניסיון תשלום.');
+        return;
+      }
     }
     manualSaleSubmitted.current = true;
     setManualSaleSaving(true);
@@ -203,7 +230,11 @@ export default function CashRegister() {
       setManualSaleSaving(false);
       return;
     }
-    checkRequestKey.current ||= crypto.randomUUID();
+    const cart = { lines: cartItems.map(item => ({ kind: item.kind,
+      id: item.id, qty: item.qty })),
+      discount: appliedDiscount ? { type: appliedDiscount.type, mode: appliedDiscount.mode,
+        value: Number(appliedDiscount.value) } : null };
+    checkRequestKey.current = checkoutKeyForCart(cart);
     const { billing, document_type: documentType, reference_document_id: referenceDocumentId,
       ...check } = paymentDetails || {};
     const isCheck = method === "צ'ק";
@@ -212,10 +243,8 @@ export default function CashRegister() {
         action: 'collect', requestKey: checkRequestKey.current, method: isCheck ? 'check' : 'cash',
         site: accountingSite,
         amountMinor: Math.round(total * 100), check: isCheck ? check : null, billing, documentType,
-        referenceDocumentId, lines: cartItems.map(item => ({ kind: item.kind,
-          id: item.id, qty: item.qty })),
-        discount: appliedDiscount ? { type: appliedDiscount.type, mode: appliedDiscount.mode,
-          value: Number(appliedDiscount.value) } : null,
+        referenceDocumentId, lines: cart.lines,
+        discount: cart.discount,
       } });
       if (error) throw error;
       if (data?.error || !data?.receiptNumber) throw new Error('check_collection_unresolved');
@@ -233,7 +262,6 @@ export default function CashRegister() {
       } else {
         toast.error('תוצאת שמירת התשלום אינה ודאית. יש לבדוק את דוח המכירות והנהלת החשבונות לפני ניסיון נוסף.');
       }
-      manualSaleSubmitted.current = false;
     } finally { setManualSaleSaving(false); }
   };
 
@@ -252,11 +280,9 @@ export default function CashRegister() {
     const actorId = user.id;
     const cartIdentity = JSON.stringify(cart);
     const pendingKey = posPendingKeyForActor(actorId);
-    if (posCheckoutId.current?.actorId !== actorId || posCheckoutId.current?.cart !== cartIdentity) {
+    if (posCheckoutId.current?.actorId !== actorId || posCheckoutId.current?.cart !== cartIdentity)
       posCheckoutId.current = { actorId, cart: cartIdentity,
-        requestKey: posCheckoutRequestKey(null, cart, sessionStorage.getItem(pendingKey),
-          () => crypto.randomUUID(), actorId) };
-    }
+        requestKey: checkoutKeyForCart(cart) };
     const requestKey = posCheckoutId.current.requestKey;
     sessionStorage.setItem(pendingKey, JSON.stringify({ requestKey, cart: cartIdentity, actorId }));
     try {
@@ -267,7 +293,8 @@ export default function CashRegister() {
     } catch (reason) {
       const safe = ['capability_disabled', 'catalog_item_unavailable', 'cart_invalid',
         'cart_line_invalid', 'cart_amount_invalid', 'discount_invalid', 'pos_payment_forbidden',
-        'request_key_conflict', 'pos_payment_in_progress', 'billing_identity_required',
+        'request_key_conflict', 'pos_payment_in_progress',
+        'billing_identity_required',
         'billing_email_required', 'accounting_site_invalid',
         'accounting_site_mismatch'].includes(reason?.code);
       if (safe) {
@@ -285,15 +312,16 @@ export default function CashRegister() {
   };
 
   const handlePhysicalStart = async billing => {
-    if (!physicalReady || import.meta.env.VITE_PELECARD_PHYSICAL_ENABLED !== 'true' ||
+    if (!standalonePhysicalGate || !physicalReady ||
+      import.meta.env.VITE_PELECARD_PHYSICAL_ENABLED !== 'true' ||
       !canPayPhysical || linkedOrder?.id || !canHostedCart) return;
     if (!accountingSite) { toast.error('בחרו אתר מכירה לפני תחילת התשלום'); return; }
-    physicalCheckoutId.current ||= crypto.randomUUID();
     const cart = {
       site: requireAccountingSite(accountingSite),
       lines: cartItems.map(item => ({ kind: item.kind, id: item.id, qty: item.qty })),
       discount: appliedDiscount ? { type: appliedDiscount.type, mode: appliedDiscount.mode, value: Number(appliedDiscount.value) } : null,
     };
+    physicalCheckoutId.current = checkoutKeyForCart(cart);
     const requestKey = physicalCheckoutId.current;
     const direct = import.meta.env.VITE_PELECARD_PHYSICAL_DIRECT_ENABLED === 'true';
     localStorage.setItem('pelecard.physicalPending.v1', JSON.stringify({ requestKey,
@@ -317,6 +345,10 @@ export default function CashRegister() {
   };
 
   const handleNewSale = () => {
+    const sharedKey = standalonePendingKeyForActor(user?.id);
+    if (sharedKey) sessionStorage.removeItem(sharedKey);
+    const hostedKey = posPendingKeyForActor(user?.id);
+    if (hostedKey) sessionStorage.removeItem(hostedKey);
     manualSaleSubmitted.current = false;
     checkRequestKey.current = null;
     posCheckoutId.current = null;
@@ -357,20 +389,22 @@ export default function CashRegister() {
         onConfirm={handlePaymentConfirm}
         manualSaleSaving={manualSaleSaving}
         manualMethodsEnabled={canUseLegacyManualSale}
-        noncardEnabled={noncardEnabled}
+        noncardEnabled={{ cash: noncardEnabled.cash && accountingSite === standaloneSite && Boolean(standaloneSite),
+          check: noncardEnabled.check && accountingSite === standaloneSite && Boolean(standaloneSite) }}
         onPelecard={handlePelecardStart}
         pelecardBusy={digitalBusy}
-        paymentError={paymentError}
+        paymentError={paymentError || (!standaloneSite
+          ? 'לסל זה אין מתחם מאומת בקטלוג. התשלום חסום עד לשיוך הפריטים.' : '')}
         onPhysicalTerminal={handlePhysicalStart}
         physicalTerminalBusy={physicalBusy}
-        physicalTerminalVisible={!physicalFlag || physicalAllowed}
-        physicalTerminalSelectable={Boolean(physicalFlag && physicalAllowed &&
+        physicalTerminalVisible={Boolean(standalonePhysicalGate && physicalFlag && physicalAllowed)}
+        physicalTerminalSelectable={Boolean(standalonePhysicalGate && physicalFlag && physicalAllowed &&
           canPayPhysical && canHostedCart && !linkedOrder?.id && !physicalBusy)}
-        physicalTerminalEnabled={Boolean(physicalFlag && physicalReady &&
+        physicalTerminalEnabled={Boolean(standalonePhysicalGate && physicalFlag && physicalReady &&
           canPayPhysical && canHostedCart && !linkedOrder?.id && !physicalBusy)}
         pelecardEnabled={canPayOrder && (Boolean(linkedOrder?.id)||canHostedCart)}
         pelecardHint={linkedOrder?.id?'מעבר לתשלום ההזמנה השמורה; הסכום לפי ההזמנה':
-          canHostedCart?'מחירי הקטלוג והסכום יאומתו בשרת לפני מעבר לפלאקארד':
+          canHostedCart?`מתחם ${standaloneSite}; מחירי הקטלוג והסכום יאומתו בשרת לפני מעבר לפלאקארד`:
           'תשלום פלאקארד דורש מחיר קטלוג קבוע וללא שינוי ידני; הנחה מחייבת מנהל'}
         onBack={() => { setPaymentError(''); setScreen("menu"); }}
       />

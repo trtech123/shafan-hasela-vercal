@@ -12,7 +12,7 @@ const safeCodes=new Set(['capability_disabled','pos_payment_in_progress','catalo
 export function posPaymentErrorMessage(code){
   const messages={
     capability_disabled:'תשלום פלאקארד בקופה מושבת כעת. לא נשמר סל חדש; פנו למנהל לפני ניסיון נוסף.',
-    pos_payment_in_progress:'קיים ניסיון תשלום קודם שטרם הוכרע בחשבון זה. אין להתחיל ניסיון חדש; פנו למנהל לבירור.',
+    pos_payment_in_progress:'קיים ניסיון תשלום קודם לסל זה. אין להתחיל גבייה נוספת באותו סל; בדקו את הניסיון הקיים.',
     catalog_item_unavailable:'המוצר או השירות אינו פעיל בקטלוג או שמחירו אינו תקין. חזרו לקופה ובדקו את הפריט.',
     cart_invalid:'הסל אינו תקין. חזרו לקופה ובחרו פריט פעיל.',
     cart_line_invalid:'אחד מפריטי הסל אינו תקין. חזרו לקופה ובדקו את הפריטים.',
