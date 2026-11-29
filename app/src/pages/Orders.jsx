@@ -402,7 +402,7 @@ export default function Orders() {
                 <OrderStateSummary status={order.status} financial={financialByOrder[order.id]} />
                 <div className="flex gap-0.5">
                   {!archiveView && (user?.role === 'admin' || user?.role === 'קופאי') && <button type="button" onClick={() => setBillingOrder(order)} className="p-2 text-xs text-primary hover:bg-primary/10 rounded-lg">פרטי חיוב</button>}
-                  {!archiveView && <OrderCollectionAction financial={financialByOrder[order.id]}
+                  {!archiveView && <OrderCollectionAction financial={financialByOrder[order.id]} hideStatus
                     allowed={user?.role === 'admin' || user?.role === 'קופאי'} orderId={order.id}
                     className="p-2 text-xs" />}
                   {!archiveView && <button aria-label="עריכת הזמנה" onClick={() => { setEditingOrder(order); setDialogOpen(true); }} className="p-2 hover:bg-muted rounded-lg transition-colors">
@@ -492,7 +492,7 @@ export default function Orders() {
                     <td className="px-4 py-3">
                       <div className="flex gap-1">
                         {!archiveView && (user?.role === 'admin' || user?.role === 'קופאי') && <button type="button" onClick={() => setBillingOrder(order)} className="p-1.5 text-xs text-primary hover:bg-primary/10 rounded-lg">פרטי חיוב</button>}
-                        {!archiveView && <OrderCollectionAction financial={financialByOrder[order.id]}
+                        {!archiveView && <OrderCollectionAction financial={financialByOrder[order.id]} hideStatus
                           allowed={user?.role === 'admin' || user?.role === 'קופאי'} orderId={order.id}
                           className="p-1.5 text-xs" />}
                         {!archiveView && <button aria-label="עריכת הזמנה" onClick={() => { setEditingOrder(order); setDialogOpen(true); }} className="p-1.5 hover:bg-muted rounded-lg transition-colors">

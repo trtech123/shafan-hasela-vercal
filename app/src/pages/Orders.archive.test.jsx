@@ -95,10 +95,11 @@ test.each([
       balanceMinor: stateName === 'paid' ? 0 : 100 }], error: null }
     : { data: null, error: null });
   render(<Orders />);
-  await waitFor(() => expect(screen.getAllByText(label).length).toBeGreaterThan(0));
+  await waitFor(() => expect(screen.getAllByText(label)).toHaveLength(2));
   const links = screen.queryAllByRole('link', { name: 'גבייה בקופה' });
   if (collect) expect(links).toHaveLength(2);
   else expect(links).toHaveLength(0);
+  expect(screen.getAllByRole('button', { name: 'פרטי חיוב' })).toHaveLength(2);
 });
 
 test('shows one paid state per layout when legacy order and verified payment both say paid', async () => {
