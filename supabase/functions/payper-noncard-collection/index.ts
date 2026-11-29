@@ -5,6 +5,7 @@ import { buildNoncardPayperRequest, dispatchNoncardPayper, noncardCollectionAllo
   "../_shared/payper/noncard.ts";
 import { buildWalkinInvoiceReceipt, dispatchWalkinInvoiceReceipt } from
   "../_shared/payper/walkin-direct.ts";
+import { walkinCashAllowed } from "../_shared/payper/walkin-capability.ts";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const required = (name: string) => {
@@ -36,11 +37,7 @@ Deno.serve(async request => {
     if (profileError || !profile || (body.action !== "status" && !noncardRole))
       throw new PaymentHttpError(403, "forbidden");
     const actorId = identity.user.id;
-    const walkinCashAllowed = () => Deno.env.get("PAYPER_WALKIN_ENABLED") === "true" &&
-      Deno.env.get("PAYPER_WALKIN_CASH_ENABLED") === "true" &&
-      Deno.env.get("PAYPER_NONCARD_COLLECTION_ENABLED") === "true" &&
-      (!Deno.env.get("PAYPER_NONCARD_TEST_ACTOR_ID") ||
-        Deno.env.get("PAYPER_NONCARD_TEST_ACTOR_ID") === actorId);
+    const canCollectWalkinCash = () => walkinCashAllowed(actorId, name => Deno.env.get(name));
     const rpc = async (name: string, args: Record<string, unknown>) => {
       const result = await client.rpc(name, args);
       if (result.error) {
@@ -56,7 +53,7 @@ Deno.serve(async request => {
       return paymentJson({ collectionEnabled: {
         cash: noncardCollectionAllowed("cash", actorId, name => Deno.env.get(name)),
         check: noncardCollectionAllowed("check", actorId, name => Deno.env.get(name)),
-      }, walkinCashEnabled: walkinCashAllowed() }, 200, cors);
+      }, walkinCashEnabled: canCollectWalkinCash() }, 200, cors);
     if (body.action === "status") {
       if (typeof body.orderId !== "string" || !uuid.test(body.orderId))
         throw new PaymentHttpError(400, "order_id_invalid");
@@ -90,7 +87,7 @@ Deno.serve(async request => {
     if (walkin && (body.method !== "cash" || body.orderId != null ||
       Object.keys(body.billing as Record<string,unknown>).sort().join(",") !== "kind" ||
       body.documentType !== "invoice-receipt" || body.referenceDocumentId != null ||
-      !walkinCashAllowed()))
+      !canCollectWalkinCash()))
       throw new PaymentHttpError(503, "walkin_disabled");
     if (!walkin && !noncardCollectionAllowed(body.method, actorId, name => Deno.env.get(name)))
       throw new PaymentHttpError(503, "collection_disabled");

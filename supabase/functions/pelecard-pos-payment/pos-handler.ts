@@ -27,6 +27,7 @@ export interface PosDependencies {
   auth:PaymentAuthenticator;allowedOrigins:readonly string[];read(name:string):string|undefined;
   reserve(actorId:string,requestKey:string,lines:unknown,discount:unknown,billing:Billing & {site?:string}):Promise<{paymentId:string;created:boolean;amountMinor:number}>;
   view(actorId:string,locator:{requestKey?:string;paymentId?:string}):Promise<View|null>;
+  isWalkin(paymentId:string):Promise<boolean>;
   get(paymentId:string):Promise<Attempt|null>;
   observe(paymentId:string,hostedState:string,apiStatus:string|null,transactionStatus:string|null,correlation:boolean):Promise<unknown>;
   finalize(paymentId:string,approvalId:string):Promise<unknown>;
@@ -103,6 +104,7 @@ export function createPosHandler(deps:PosDependencies){return async(request:Requ
       if((body.billing as Billing).kind==='walkin'){
         if(Object.keys(body.billing).length!==1)throw new PaymentHttpError(400,'invalid_input');
         if(deps.read('PAYPER_WALKIN_ENABLED')!=='true'||
+          deps.read('PAYPER_WALKIN_CARD_ENABLED')!=='true'||
           !deps.read('PAYPER_DIRECT_API_KEY')?.trim()||!deps.read('PAYPER_DIRECT_API_USER')?.trim())
           throw new PaymentHttpError(503,'walkin_disabled');
       }else validateBilling(body.billing as Billing);
@@ -128,6 +130,9 @@ export function createPosHandler(deps:PosDependencies){return async(request:Requ
     if(body.action==='initialize'){
       if(keys!=='action,requestKey'||view.status!=='initiated'||view.dispatchStarted)throw new PaymentHttpError(409,'payment_attempt_exists');
       if(deps.read('PELECARD_POS_PAYMENTS_ENABLED')!=='true')throw new PaymentHttpError(503,'capability_disabled');
+      if((deps.read('PAYPER_WALKIN_ENABLED')!=='true'||
+        deps.read('PAYPER_WALKIN_CARD_ENABLED')!=='true')&&await deps.isWalkin(view.paymentId))
+        throw new PaymentHttpError(503,'walkin_disabled');
       stage='single_dispatch';await deps.call('init',view.paymentId);
       view=await deps.view(actor.identity.id,{paymentId:view.paymentId});
       return paymentJson(responseView(view,deps.now?.()??Date.now()),200,cors);
