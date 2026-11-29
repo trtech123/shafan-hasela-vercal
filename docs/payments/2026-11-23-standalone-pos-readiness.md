@@ -1,5 +1,51 @@
 # Standalone POS release and historical attempt audit
 
+## 30 November 2026 atomic recovery update
+
+The active Production alias moved to READY Vercel deployment
+`dpl_GN8HHwdrCn2xBxeeeEdpgEhdcSWG`, created through the CLI from the
+physical-collection role worktree at `3963421`. Its deployed CashRegister,
+Pelecard POS API and live handler file hashes match that source. The isolated
+POS release candidate now merges `3963421` after its original `18fd2d1`
+baseline. It retains the newer admin/cashier-only physical collection guard;
+shift managers and instructors are not given POS collection access.
+
+The physical Supabase backup from 29 November 17:33:37 UTC has Restore
+available. The latest read-only SQL Editor sample on 30 November (Israel)
+showed 35 orders, 43 sales, 30 payments, 11 Payper ledger rows, zero unresolved
+physical intents, Rivhit and instructor guards present, and both POS migration
+functions absent. The backup is a catastrophic fallback only. An in-place
+restore would discard later writes; clone restore can start copied Cron or
+webhooks before isolation, so neither is the routine rollback for this release.
+Storage objects and external provider state are outside the database backup.
+
+`build-standalone-pos-atomic.mjs` now builds one transaction from unchanged
+007/008 source hashes. It locks the financial tables, checks the live schema,
+permissions, historical counts and post-backup drift, hashes seven financial
+tables before and after, verifies both migration postconditions, then commits
+once. A failed assertion or connection closure before COMMIT rolls the entire
+transaction back. Offline full-schema rehearsal injected a failure immediately
+before COMMIT and proved both migrations absent afterward while Rivhit and the
+instructor guard remained. The same bundle then applied successfully on the
+combined 123-migration schema with no historical financial-row change.
+
+The reviewed inverse in `supabase/rollbacks/202611230007_008_standalone_pos_before_first_sale.sql`
+removes only the 007/008 triggers, functions and nullable columns, in one
+transaction, **only if both `pos_site` columns have no values**. Offline tests
+proved it refuses to remove a site-frozen payment and succeeds before any new
+sale. After the first new site-frozen payment, rollback is application-only:
+retain the additive database protections and financial data, return the domain
+to the prior READY deployment, and investigate. Never run the schema inverse
+or a physical restore after new transactions as an automatic recovery step.
+
+The precondition and inverse scripts do not alter historical payment rows.
+No new logical backup was requested or created. The remaining release gates
+are the final full Vitest run after merging the newly deployed role guard, a
+fresh full Production preflight immediately before the atomic transaction,
+post-migration verification, and application deployment plus nonfinancial
+smoke tests. Earlier NO-GO statements below record historical decisions and
+are superseded by this section only when those final gates pass.
+
 ## 29 November 2026 current Production recheck
 
 The isolated integration worktree `codex/standalone-pos-live-20261129` starts at

@@ -937,7 +937,7 @@ try {
   assert.equal(independentSale.created, true,
     'a separate checkout key must not inherit an old document hold');
   current = 'hosted checkout must scope unresolved attempts to the same cart';
-  const independentCashier = '00000000-0000-4000-8000-000000000099';
+  const independentCashier = '00000000-0000-4000-8000-000000000103';
   const otherSiteProduct = '00000000-0000-4000-8000-000000000100';
   await db.query('INSERT INTO auth.users(id,email) VALUES($1,$2)',
     [independentCashier, 'independent@example.invalid']);
