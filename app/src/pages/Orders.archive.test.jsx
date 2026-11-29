@@ -101,6 +101,38 @@ test.each([
   else expect(links).toHaveLength(0);
 });
 
+test('shows one paid state per layout when legacy order and verified payment both say paid', async () => {
+  const id = 'a0000000-0000-4000-8000-000000000003';
+  state.rows = [{ ...order, id, status: 'שולם', total_price: 98 }];
+  state.rpc.mockImplementation(async name => name === 'get_order_financial_badges'
+    ? { data: [{ orderId: id, state: 'paid', totalMinor: 9800, paidMinor: 9800, balanceMinor: 0 }], error: null }
+    : { data: null, error: null });
+  render(<Orders />);
+  await waitFor(() => expect(screen.getAllByLabelText('מצב הזמנה ותשלום')).toHaveLength(2));
+  for (const summary of screen.getAllByLabelText('מצב הזמנה ותשלום')) {
+    expect(within(summary).getByText('התשלום בוצע')).toBeInTheDocument();
+    expect(within(summary).queryByText('שולם')).not.toBeInTheDocument();
+    expect(within(summary).getByText('תשלום')).toBeInTheDocument();
+  }
+  expect(screen.queryByRole('columnheader', { name: 'סטטוס' })).not.toBeInTheDocument();
+  expect(screen.getByRole('columnheader', { name: 'מצב הזמנה ותשלום' })).toBeInTheDocument();
+});
+
+test('keeps distinct order and payment states visible when they disagree', async () => {
+  const id = 'a0000000-0000-4000-8000-000000000004';
+  state.rows = [{ ...order, id, status: 'שולם', total_price: 98 }];
+  state.rpc.mockImplementation(async name => name === 'get_order_financial_badges'
+    ? { data: [{ orderId: id, state: 'unpaid', totalMinor: 9800, paidMinor: 0, balanceMinor: 9800 }], error: null }
+    : { data: null, error: null });
+  render(<Orders />);
+  await waitFor(() => expect(screen.getAllByLabelText('מצב הזמנה ותשלום')).toHaveLength(2));
+  for (const summary of screen.getAllByLabelText('מצב הזמנה ותשלום')) {
+    expect(within(summary).getByText('לא שולם')).toBeInTheDocument();
+    expect(within(summary).getByText('שולם')).toBeInTheDocument();
+    expect(within(summary).getByText('הזמנה')).toBeInTheDocument();
+  }
+});
+
 const confirmArchive = (dialog) => {
   const button = within(dialog).getByRole('button', { name: 'העבר לארכיון' });
   expect(button).toBeDisabled();

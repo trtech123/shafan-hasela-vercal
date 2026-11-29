@@ -7,8 +7,7 @@ import { Plus, Search, Pencil, Archive, RotateCcw, Trash2, Mail, FileText, Check
 import InstructorEmailDialog from "../components/orders/InstructorEmailDialog";
 import InstructorDailyDialog from "../components/orders/InstructorDailyDialog";
 import OrderConfirmationPDF from "../components/orders/OrderConfirmationPDF";
-import OrderStatusBadge from "../components/orders/OrderStatusBadge";
-import PaymentBadge from "../components/orders/PaymentBadge";
+import OrderStateSummary from "../components/orders/OrderStateSummary";
 import OrderCollectionAction from '../components/orders/OrderCollectionAction';
 import OrderFormDialog from "../components/orders/OrderFormDialog";
 import OrderCustomerLink from "@/components/customers/OrderCustomerLink";
@@ -377,7 +376,6 @@ export default function Orders() {
                     </span>
                   )}
                 </div>
-                <OrderStatusBadge status={order.status} />
               </div>
 
               <div>
@@ -400,8 +398,8 @@ export default function Orders() {
                 {order.total_price ? <span className="font-medium text-foreground">₪{order.total_price.toLocaleString()}</span> : null}
               </div>
 
-              <div className="flex items-center justify-between pt-1">
-                <PaymentBadge financial={financialByOrder[order.id]} />
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <OrderStateSummary status={order.status} financial={financialByOrder[order.id]} />
                 <div className="flex gap-0.5">
                   {!archiveView && (user?.role === 'admin' || user?.role === 'קופאי') && <button type="button" onClick={() => setBillingOrder(order)} className="p-2 text-xs text-primary hover:bg-primary/10 rounded-lg">פרטי חיוב</button>}
                   {!archiveView && <OrderCollectionAction financial={financialByOrder[order.id]}
@@ -450,15 +448,14 @@ export default function Orders() {
                 <th className="text-right font-medium px-4 py-3 hidden md:table-cell">פעילות</th>
                 <th className="text-right font-medium px-4 py-3">תאריך</th>
                 <th className="text-right font-medium px-4 py-3 hidden sm:table-cell">משתתפים</th>
-                <th className="text-right font-medium px-4 py-3">סטטוס</th>
-                <th className="text-right font-medium px-4 py-3 hidden lg:table-cell">תשלום</th>
+                <th className="text-right font-medium px-4 py-3">מצב הזמנה ותשלום</th>
                 <th className="text-right font-medium px-4 py-3 hidden lg:table-cell">סכום</th>
                 <th className="text-right font-medium px-4 py-3"></th>
               </tr>
             </thead>
             <tbody>
               {filtered.length === 0 ? (
-                <tr><td colSpan={9} className="text-center py-12 text-muted-foreground">לא נמצאו הזמנות</td></tr>
+                <tr><td colSpan={8} className="text-center py-12 text-muted-foreground">לא נמצאו הזמנות</td></tr>
               ) : (
                 filtered.map(order => (
                   <tr key={order.id} className="border-b border-border hover:bg-muted/30 transition-colors">
@@ -490,8 +487,7 @@ export default function Orders() {
                     <td className="px-4 py-3 hidden md:table-cell">{getActivityName(order.activity_id)}</td>
                     <td className="px-4 py-3">{order.activity_date ? moment(order.activity_date).format("DD/MM/YY") : "—"}</td>
                     <td className="px-4 py-3 hidden sm:table-cell">{order.num_participants || "—"}</td>
-                    <td className="px-4 py-3"><OrderStatusBadge status={order.status} /></td>
-                    <td className="px-4 py-3 hidden lg:table-cell"><PaymentBadge financial={financialByOrder[order.id]} /></td>
+                    <td className="px-4 py-3"><OrderStateSummary status={order.status} financial={financialByOrder[order.id]} /></td>
                     <td className="px-4 py-3 hidden lg:table-cell font-medium">₪{(order.total_price || 0).toLocaleString()}</td>
                     <td className="px-4 py-3">
                       <div className="flex gap-1">
