@@ -1025,6 +1025,109 @@ try {
       [staged])).rows[0].value,null,'second trigger delivery must not reserve twice');
   } finally { await db.exec('ROLLBACK'); }
 
+  current = 'disabled walk-in POS and one-shot local cash rehearsal';
+  const walkinState = (await db.query(`SELECT enabled,customer_system_id FROM public.payper_walkin_control
+    WHERE singleton`)).rows[0];
+  assert.deepEqual(walkinState,{ enabled:false,customer_system_id:null },
+    'a new Payper walk-in route must install disabled');
+  const walkinGrants=(await db.query(`SELECT has_function_privilege('authenticated',
+    'public.record_pos_walkin_cash_sale(uuid,uuid,jsonb,jsonb,integer,text)','EXECUTE') AS cash,
+    has_function_privilege('authenticated',
+    'public.reserve_pos_walkin_pelecard(uuid,uuid,jsonb,jsonb,text)','EXECUTE') AS card`)).rows[0];
+  assert.deepEqual(walkinGrants,{cash:false,card:false},
+    'the browser cannot invoke either walk-in payment RPC');
+  await db.exec('BEGIN');
+  try {
+    const walkinKey = '00000000-0000-4000-8000-000000007777';
+    const walkinCardKey = '00000000-0000-4000-8000-000000007778';
+    const lines = JSON.stringify([{kind:'service',id:activity,qty:1}]);
+    const customersBefore=(await db.query('SELECT count(*)::int AS count FROM public.customers')).rows[0].count;
+    await db.exec('SAVEPOINT walkin_disabled');
+    let disabled = false;
+    try { await db.query(`SELECT public.record_pos_walkin_cash_sale($1,$2,$3::jsonb,NULL,100000,'עכו')`,
+      [cashier,walkinKey,lines]); }
+    catch(error){ disabled=/walkin_disabled/.test(error.message); }
+    assert.equal(disabled,true,'cash must not be recorded before activation');
+    await db.exec('ROLLBACK TO SAVEPOINT walkin_disabled');
+    await db.query(`UPDATE public.payper_walkin_control SET enabled=true,
+      customer_system_id=244923,activated_at=clock_timestamp()-interval '1 minute' WHERE singleton`);
+    await db.exec('SAVEPOINT walkin_site_required');
+    let siteRequired=false;
+    try { await db.query(`SELECT public.record_pos_walkin_cash_sale(
+      $1,$2,$3::jsonb,NULL,100000,NULL)`,[cashier,walkinKey,lines]); }
+    catch(error){ siteRequired=/accounting_site_invalid/.test(error.message); }
+    assert.equal(siteRequired,true,'cash sale needs a valid accounting site');
+    await db.exec('ROLLBACK TO SAVEPOINT walkin_site_required');
+    await db.exec('SAVEPOINT walkin_amount_required');
+    let amountRequired=false;
+    try { await db.query(`SELECT public.record_pos_walkin_cash_sale(
+      $1,$2,$3::jsonb,NULL,NULL,'עכו')`,[cashier,walkinKey,lines]); }
+    catch(error){ amountRequired=/sale_amount_mismatch/.test(error.message); }
+    assert.equal(amountRequired,true,'cash sale needs an exact client amount');
+    await db.exec('ROLLBACK TO SAVEPOINT walkin_amount_required');
+    const first=(await db.query(`SELECT public.record_pos_walkin_cash_sale(
+      $1,$2,$3::jsonb,NULL,100000,'עכו') AS value`,[cashier,walkinKey,lines])).rows[0].value;
+    const second=(await db.query(`SELECT public.record_pos_walkin_cash_sale(
+      $1,$2,$3::jsonb,NULL,100000,'עכו') AS value`,[cashier,walkinKey,lines])).rows[0].value;
+    assert.equal(first.created,true);
+    assert.equal(second.created,false);
+    assert.equal(second.saleId,first.saleId);
+    const frozen=(await db.query(`SELECT p.status,p.provider,p.order_id,l.state,
+      l.source_facts->>'customerSystemId' AS payper_customer
+      FROM public.payment_transactions p JOIN public.sales s ON s.id=p.sale_id
+      JOIN public.payper_document_ledger l ON l.payment_id=p.id WHERE p.id=$1`,
+    [first.paymentId])).rows[0];
+    assert.equal(frozen.status,'succeeded');assert.equal(frozen.provider,'manual_cash');
+    assert.equal(frozen.order_id,null);
+    assert.equal((await db.query('SELECT count(*)::int AS count FROM public.customers')).rows[0].count,
+      customersBefore,'cash sale must not create a CRM customer');
+    assert.equal(frozen.state,'source_frozen');assert.equal(frozen.payper_customer,'244923');
+    await db.query(`SELECT public.reserve_check_payper_dispatch($1)`,[first.paymentId]);
+    await db.exec('SAVEPOINT walkin_duplicate');
+    let duplicateBlocked=false;
+    try { await db.query(`SELECT public.reserve_check_payper_dispatch($1)`,[first.paymentId]); }
+    catch(error){ duplicateBlocked=/check_payper_dispatch_fence/.test(error.message); }
+    assert.equal(duplicateBlocked,true,'document POST may be reserved only once');
+    await db.exec('ROLLBACK TO SAVEPOINT walkin_duplicate');
+    await db.query(`SELECT public.record_walkin_payper_outcome($1,'succeeded','200123',
+      3650001,'https://app.payper.co.il/public/invoice_show/3650001',NULL)`,[first.paymentId]);
+    const documented=(await db.query(`SELECT state,document_number,document_system_id,
+      document_url FROM public.payper_document_ledger WHERE payment_id=$1`,[first.paymentId])).rows[0];
+    assert.equal(documented.state,'succeeded');
+    assert.equal(documented.document_number,'200123');
+    assert.equal(documented.document_system_id,3650001);
+    assert.match(documented.document_url,/^https:\/\/app\.payper\.co\.il\/public\/invoice_show\//);
+    await db.exec('SAVEPOINT walkin_instructor');
+    await db.query("UPDATE public.profiles SET role='instructor' WHERE id=$1",[cashier]);
+    let instructorDenied=false;
+    try { await db.query(`SELECT public.record_pos_walkin_cash_sale($1,$2,$3::jsonb,
+      NULL,100000,'עכו')`,[cashier,'00000000-0000-4000-8000-000000007779',lines]); }
+    catch(error){ instructorDenied=/cash_sale_forbidden/.test(error.message); }
+    assert.equal(instructorDenied,true,'an instructor cannot record cash');
+    await db.exec('ROLLBACK TO SAVEPOINT walkin_instructor');
+    const card=(await db.query(`SELECT public.reserve_pos_walkin_pelecard(
+      $1,$2,$3::jsonb,NULL,'עכו') AS value`,[cashier,walkinCardKey,lines])).rows[0].value;
+    assert.equal(card.created,true);
+    assert.equal((await db.query(`SELECT count(*)::int AS count FROM public.pos_walkin_payments
+      WHERE payment_id=$1`,[card.paymentId])).rows[0].count,1);
+    const hostedId='00000000-0000-4000-8000-000000007780';
+    await db.query(`SELECT public.claim_pos_pelecard_init($1)`,[card.paymentId]);
+    await db.query(`SELECT public.persist_pos_pelecard_session($1,$2,'mock-confirmation',$3)`,
+      [card.paymentId,hostedId,`https://gateway20.pelecard.biz/PaymentGW?transactionId=${hostedId}`]);
+    await db.query(`SELECT public.observe_pos_pelecard($1,'usable','000','000',true)`,
+      [card.paymentId]);
+    await db.query(`SELECT public.finalize_pos_pelecard($1,'mock-approval')`,[card.paymentId]);
+    const cardLedger=(await db.query(`SELECT l.state,l.reconciliation_code FROM public.payper_document_ledger l
+      WHERE l.payment_id=$1`,[card.paymentId])).rows[0];
+    assert.deepEqual(cardLedger,{state:'eligible',reconciliation_code:null},
+      'a locally verified card payment must enter the direct Payper path');
+    const cardSource=(await db.query(`SELECT public.freeze_walkin_payper_source($1) AS value`,
+      [card.paymentId])).rows[0].value;
+    assert.equal(cardSource.method,'card');
+    assert.equal(cardSource.customerSystemId,244923);
+    assert.equal(cardSource.approvalId,'mock-approval');
+  } finally { await db.exec('ROLLBACK'); }
+
   const installed = (await db.query(`SELECT count(*)::int AS tables FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
     WHERE n.nspname='public' AND c.relkind='r'`)).rows[0].tables;
   const functions = (await db.query(`SELECT count(*)::int AS functions FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace

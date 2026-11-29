@@ -20,6 +20,13 @@ describe('POS browser boundary',()=>{
     await expect(requestPosPayment({functions:{invoke}},{action:'prepare'})).rejects.toMatchObject({code:'capability_disabled'});
     expect(posPaymentErrorMessage('capability_disabled')).toMatch(/מושבת/);
   });
+  test('shows an explicit message when the walk-in route is disabled before reservation',async()=>{
+    const context=new Response(JSON.stringify({error:{code:'walkin_disabled'}}),{status:503});
+    const invoke=vi.fn(async()=>({data:null,error:{context}}));
+    await expect(requestPosPayment({functions:{invoke}},{action:'prepare'}))
+      .rejects.toMatchObject({code:'walkin_disabled'});
+    expect(posPaymentErrorMessage('walkin_disabled')).toMatch(/מזדמנת/);
+  });
   test('explains an existing unsettled POS attempt without suggesting a new checkout',()=>{
     expect(posPaymentErrorMessage('pos_payment_in_progress')).toMatch(/ניסיון תשלום קודם/);
     expect(posPaymentErrorMessage('pos_payment_in_progress')).toMatch(/אין להתחיל/);

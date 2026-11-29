@@ -7,6 +7,12 @@ import {requestPosPayment,redirectPosPayment,posCheckoutRequestKey,posPendingKey
 import {validOrderId} from '@/payments/orderPayments';
 
 const labels={initiated:'הסל נשמר וממתין למעבר לדף התשלום',pending_provider:'ממתין לתוצאת פלאקארד',failed:'הבקשה בוטלה לפני מעבר לתשלום',timed_out:'תוצאת התשלום אינה ודאית',succeeded:'התשלום אומת והמכירה נשמרה'};
+function officialPayperUrl(value){
+  try{const url=new URL(value);return url.protocol==='https:'&&url.hostname==='app.payper.co.il'&&
+    !url.username&&!url.password&&!url.port&&!url.hash&&
+    /^\/public\/invoice_show\/[1-9][0-9]*$/.test(url.pathname)?url.href:null;}
+  catch{return null;}
+}
 
 export default function PosPayment(){
   const {user}=useAuth();const location=useLocation();
@@ -27,7 +33,8 @@ export default function PosPayment(){
     // server checks ownership before returning or acting on an intent.
     return posCheckoutRequestKey(null,cart,sessionStorage.getItem(posPendingKey));
   },[user?.id,pendingKey,location.state?.checkoutId,cart]);
-  const allowed=(user?.role==='admin'||user?.role==='קופאי')&&validOrderId(user?.id);
+  const allowed=['admin','cashier','קופאי'].includes(user?.role)&&validOrderId(user?.id);
+  const documentUrl=officialPayperUrl(view?.accounting?.documentUrl);
   useEffect(()=>{if(view?.paid)sessionStorage.removeItem(pendingKey);},[view?.paid]);
 
   useEffect(()=>{
@@ -77,6 +84,14 @@ export default function PosPayment(){
       <p className="text-4xl font-bold">{(view.amountMinor/100).toFixed(2)} ₪</p>
       <p role="status">{labels[view.status]||'נדרשת בדיקת מצב'}</p>
       {view.paid&&<><p>מספר קבלה: {view.receiptNumber||'ממתין להצגה'}</p><Link to="/sales-report" className="text-primary underline">צפייה בדוח הקופה</Link></>}
+      {view.paid&&view.accounting?.state==='succeeded'&&documentUrl&&
+        <p role="status">חשבונית מס/קבלה מספר {view.accounting.documentNumber} הופקה.{' '}
+          <a href={documentUrl} target="_blank" rel="noopener noreferrer" className="text-primary underline">פתח והדפס חשבונית מס/קבלה רשמית</a>
+        </p>}
+      {view.paid&&view.accounting?.state==='reconciliation_required'&&
+        <p role="alert" className="text-amber-900">התשלום אומת, אך מצב המסמך דורש בירור ב־Payper. אין לחייב שוב או להפיק מסמך נוסף לפני התאמה.</p>}
+      {view.paid&&view.accounting&&!['succeeded','reconciliation_required'].includes(view.accounting.state)&&
+        <p role="status">התשלום אומת. הפקת המסמך הרשמי ממתינה לאימות; אין לחייב שוב.</p>}
       {!view.paid&&view.status==='initiated'&&!view.dispatchStarted&&<div className="flex gap-2"><Button disabled={busy} onClick={()=>act('initialize')}>המשך לדף התשלום המאובטח</Button><Button variant="outline" disabled={busy} onClick={()=>act('cancel')}>בטל סל שמור</Button></div>}
       {view.status==='initiated'&&view.dispatchStarted&&<p role="alert" className="text-amber-900">פתיחת דף התשלום התחילה אך תוצאתה אינה ודאית. אין להתחיל ניסיון נוסף; נדרש בירור של הניסיון הקיים.</p>}
       {!view.paid&&view.canVerify&&<Button variant="outline" disabled={busy} onClick={()=>act('verify')}>בדוק תוצאת תשלום</Button>}

@@ -150,7 +150,10 @@ export default function ReceiptScreen({ receipt, onNewSale }) {
 
           {receipt.accounting && (receipt.accounting.state === 'succeeded' && officialUrl
             ? <div role="status" className="rounded border border-emerald-500 p-3 text-sm">
-              מסמך Payper רשמי {receipt.accounting.documentNumber} הופק. שליחה לדוא״ל התבקשה מ־Payper; אישור מסירה אינו זמין.
+              מסמך Payper רשמי {receipt.accounting.documentNumber} הופק.{' '}
+              {receipt.accounting.delivery === 'not_requested'
+                ? 'לא התבקשה שליחה בדוא״ל; ניתן לפתוח ולהדפיס כאן.'
+                : 'שליחה לדוא״ל התבקשה מ־Payper; אישור מסירה אינו זמין.'}
               <a className="block underline" href={officialUrl} target="_blank" rel="noopener noreferrer">פתח והדפס מסמך רשמי</a>
             </div>
             : <p role="status" className="rounded border border-amber-500 p-3 text-sm">התשלום נשמר. המסמך החשבונאי ממתין להפקה או לבדיקה בבקרת הנהלת חשבונות.</p>)}
