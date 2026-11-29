@@ -13,6 +13,7 @@ import { buildNoncardPayperRequest, dispatchNoncardPayper } from
   '../../supabase/functions/_shared/payper/noncard.ts';
 import { buildCreatePayperInvoice } from '../../supabase/functions/_shared/payper/provider.ts';
 import { mapDailyJournalBatch } from '../../supabase/functions/_shared/rivhit-journal/daily.ts';
+import { buildAtomicPosSql } from '../../scripts/payments/build-standalone-pos-atomic.mjs';
 
 const directory = fileURLToPath(new URL('../../supabase/migrations/', import.meta.url));
 const optional = process.argv.slice(2).filter(arg => arg.endsWith('.sql')).map(arg => resolve(arg));
@@ -46,13 +47,77 @@ try {
     basename(filename) === '202611150004_physical_hosted_emv.sql');
   const directIncluded = migrations.some(filename =>
     basename(filename) === '202611160006_direct_j4_first_response.sql');
+  const atomicPos = process.env.REHEARSE_ATOMIC_POS === '1';
+  const posNames = ['202611230007_standalone_noncard_uncertainty_guard.sql',
+    '202611230008_standalone_pos_verified_site.sql'];
   for (const filename of migrations) {
     current = basename(filename);
+    if (atomicPos && posNames.includes(current)) continue;
     if (current === '202611230001_verified_sale_source_only.sql') {
       // Mirror the browser/server grants observed in Production before the patch.
       await db.exec('GRANT INSERT ON public.sales TO authenticated, service_role');
     }
     await db.exec((await readFile(filename, 'utf8')).replace(/^\uFEFF/, ''));
+  }
+  if (atomicPos) {
+    current = 'atomic POS 007/008 rollback rehearsal on current full schema';
+    const atomicBundle = await buildAtomicPosSql({ includeProductionGates:false });
+    assert.equal((atomicBundle.match(/^BEGIN;\s*$/gm) ?? []).length,1);
+    assert.equal((atomicBundle.match(/^COMMIT;\s*$/gm) ?? []).length,1);
+    const failingBundle = atomicBundle.replace(/\nCOMMIT;\s*$/,
+      () => "\nDO $$ BEGIN RAISE EXCEPTION 'forced_atomic_rollback'; END $$;\nCOMMIT;");
+    let forcedRollback = false;
+    try {
+      await db.exec(failingBundle);
+    } catch (error) {
+      forcedRollback = /forced_atomic_rollback/.test(error.message);
+      await db.exec('ROLLBACK');
+      if (!forcedRollback) {
+        console.error('Atomic SQL around error:',failingBundle.slice(
+          Number(error.position || 0)-180,Number(error.position || 0)+120));
+        throw error;
+      }
+    }
+    assert.equal(forcedRollback, true, 'the injected failure must abort before commit');
+    const absent = (await db.query(`SELECT
+      to_regprocedure('public.guard_standalone_checkout_request()') IS NULL AS guard_absent,
+      to_regprocedure('public.verified_standalone_product_site(jsonb)') IS NULL AS site_absent,
+      NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public'
+        AND table_name='payment_transactions' AND column_name='pos_site') AS column_absent,
+      to_regprocedure('public.guard_physical_collection_role()') IS NOT NULL AS instructor_preserved,
+      to_regprocedure('public.freeze_pos_catalog_site_resolution()') IS NOT NULL AS rivhit_preserved`)).rows[0];
+    assert.deepEqual(absent, {guard_absent:true,site_absent:true,column_absent:true,
+      instructor_preserved:true,rivhit_preserved:true});
+    await db.exec(atomicBundle);
+    const rollbackFile = new URL('../../supabase/rollbacks/202611230007_008_standalone_pos_before_first_sale.sql',
+      import.meta.url);
+    const rollbackSql = await readFile(rollbackFile, 'utf8');
+    const rollbackProduct = '00000000-0000-4000-8000-000000000281';
+    const rollbackPayment = '00000000-0000-4000-8000-000000000282';
+    await db.exec('BEGIN');
+    await db.query(`INSERT INTO public.products(id,name,price,site,status)
+      VALUES ($1,'Synthetic rollback product',10,'עכו','פעיל')`,[rollbackProduct]);
+    await db.query(`INSERT INTO public.payment_transactions
+      (id,provider,operation,amount,currency,status,idempotency_key,checkout_snapshot)
+      VALUES ($1,'manual_cash','payment',10,'ILS','initiated',$2,$3::jsonb)`,
+    [rollbackPayment,'noncard-00000000-0000-4000-8000-000000000283',
+      JSON.stringify({schema_version:1,items:[{id:rollbackProduct,name:'Synthetic rollback product',
+        qty:1,customPrice:10}],site:'עכו'})]);
+    assert.equal((await db.query('SELECT pos_site FROM public.payment_transactions WHERE id=$1',
+      [rollbackPayment])).rows[0].pos_site,'עכו');
+    let refusedDataLoss = false;
+    const guardBlock = rollbackSql.slice(rollbackSql.indexOf('DO $rollback$'),
+      rollbackSql.indexOf('DROP TRIGGER'));
+    try { await db.exec(guardBlock); }
+    catch (error) {
+      refusedDataLoss = /site-frozen payment or sale exists/.test(error.message);
+      await db.exec('ROLLBACK');
+    }
+    assert.equal(refusedDataLoss,true,'schema inverse must preserve post-release payment data');
+    await db.exec(rollbackSql);
+    assert.equal((await db.query(`SELECT to_regprocedure(
+      'public.guard_standalone_checkout_request()') IS NULL AS absent`)).rows[0].absent,true);
+    await db.exec(atomicBundle);
   }
   current = 'Anat reference and disabled daily journal gates';
   assert.equal((await db.query(`SELECT count(*)::int AS groups
