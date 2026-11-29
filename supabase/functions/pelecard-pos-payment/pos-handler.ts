@@ -92,7 +92,7 @@ export function createPosHandler(deps:PosDependencies){return async(request:Requ
       if(!['action,billing,discount,lines,requestKey',
         'action,billing,discount,lines,requestKey,site'].includes(Object.keys(body).sort().join(','))||
         !uuid.test(String(body.requestKey))||!Array.isArray(body.lines)||body.lines.length<1||body.lines.length>100||
-        (body.site !== undefined && !['עכו','טבריה','נוף הגליל','שטח','פודטראק','קפה אקסטרים'].includes(String(body.site)))||
+        (body.site !== undefined && !['עכו','טבריה','נוף הגליל','שטח','פודטראק','קפה אקסטרים','ויה פרטה'].includes(String(body.site)))||
         body.lines.some(line=>!line||typeof line!=='object'||Array.isArray(line)||Object.keys(line).sort().join(',')!=='id,kind,qty'||
           !uuid.test(String(line.id))||!['product','service'].includes(line.kind)||!Number.isSafeInteger(line.qty)||line.qty<1||line.qty>1000)||
         !body.billing||typeof body.billing!=='object'||Array.isArray(body.billing)||

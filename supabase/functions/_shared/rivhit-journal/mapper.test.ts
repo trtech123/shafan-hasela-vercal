@@ -50,4 +50,18 @@ describe('future-only journal mapper', () => {
     await expect(mapJournalSource({ ...source, source_facts: { ...source.source_facts, site: null } },
       { ...mapping, site: null })).rejects.toThrow('journal_mapping_evidence_incomplete');
   });
+
+  test('uses the separate Via Ferrata and Foodtruck groups without accepting generic Field', async () => {
+    const viaSource = { ...source, source_facts: { ...source.source_facts, site: 'ויה פרטה' } };
+    const viaMapping = { ...mapping, site: 'ויה פרטה', sortCode: 116 };
+    expect((await mapJournalSource(viaSource, viaMapping)).draft.sort_code).toBe(116);
+    await expect(mapJournalSource({ ...source, source_facts: {
+      ...source.source_facts, site: 'שטח',
+    } }, viaMapping)).rejects.toThrow('journal_mapping_not_approved');
+    const foodtruckSource = { ...source, source_facts: { ...source.source_facts, site: 'פודטראק' } };
+    const foodtruckMapping = { ...mapping, site: 'פודטראק', sortCode: 107 };
+    expect((await mapJournalSource(foodtruckSource, foodtruckMapping)).draft.sort_code).toBe(107);
+    await expect(mapJournalSource(foodtruckSource, mapping))
+      .rejects.toThrow('journal_mapping_not_approved');
+  });
 });

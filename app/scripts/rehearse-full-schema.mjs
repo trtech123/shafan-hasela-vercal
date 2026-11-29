@@ -62,7 +62,100 @@ try {
     count(*) FILTER (WHERE approved)::int AS verified,
     count(*) FILTER (WHERE NOT approved)::int AS awaiting_management
     FROM public.rivhit_accounting_site_groups`)).rows[0];
-  assert.deepEqual(siteGroups,{ total:6,verified:4,awaiting_management:2 });
+  assert.deepEqual(siteGroups,{ total:7,verified:6,awaiting_management:1 });
+  assert.deepEqual((await db.query(`SELECT site,accountant_sort_code,approved
+    FROM public.rivhit_accounting_site_groups
+    WHERE site IN ('פודטראק','שטח','ויה פרטה') ORDER BY site`)).rows,
+  [{ site:'ויה פרטה',accountant_sort_code:116,approved:true },
+    { site:'פודטראק',accountant_sort_code:107,approved:true },
+    { site:'שטח',accountant_sort_code:116,approved:false }]);
+  current = 'Via Ferrata POS-only product classification';
+  await db.exec('BEGIN');
+  try {
+    const viaProduct='00000000-0000-4000-8000-000000000201';
+    const fieldProduct='00000000-0000-4000-8000-000000000202';
+    const foodtruckProduct='00000000-0000-4000-8000-000000000204';
+    const unknownProduct='00000000-0000-4000-8000-000000000205';
+    await db.query(`INSERT INTO public.products(id,name,price,site)
+      VALUES ($1,'Synthetic Via Ferrata',10,'ויה פרטה'),
+        ($2,'Synthetic other Field',10,'שטח'),
+        ($3,'Synthetic Foodtruck',10,'פודטראק'),
+        ($4,'Synthetic unclassified',10,NULL)`,
+    [viaProduct,fieldProduct,foodtruckProduct,unknownProduct]);
+    const snapshot = id => JSON.stringify({ schema_version:1,
+      items:[{ id,name:'Synthetic POS line',qty:1,customPrice:10 }],site:'ויה פרטה' });
+    const viaPayment='00000000-0000-4000-8000-000000000203';
+    await db.query(`INSERT INTO public.payment_transactions
+      (id,provider,operation,amount,currency,status,idempotency_key,checkout_snapshot)
+      VALUES ($1,'manual_cash','payment',10,'ILS','initiated','via-pos-synthetic', $2::jsonb)`,
+    [viaPayment,snapshot(viaProduct)]);
+    assert.deepEqual((await db.query(`SELECT checkout_snapshot->>'site' AS site,
+      pos_catalog_site_resolved AS resolved
+      FROM public.payment_transactions WHERE id=$1`,[viaPayment])).rows[0],
+    {site:'ויה פרטה',resolved:true});
+    assert.equal((await db.query(`SELECT public.rivhit_source_activity_site_resolved(
+      $1::uuid,'ויה פרטה') AS resolved`,[viaPayment])).rows[0].resolved,true);
+    await db.query(`UPDATE public.products SET site='שטח' WHERE id=$1`,[viaProduct]);
+    assert.equal((await db.query(`SELECT public.rivhit_source_activity_site_resolved(
+      $1::uuid,'ויה פרטה') AS resolved`,[viaPayment])).rows[0].resolved,true,
+    'later catalog edits must not reclassify the saved POS payment');
+    await db.query(`UPDATE public.products SET site='ויה פרטה' WHERE id=$1`,[viaProduct]);
+    const unknownPayment='00000000-0000-4000-8000-000000000206';
+    await db.query(`INSERT INTO public.payment_transactions
+      (id,provider,operation,amount,currency,status,idempotency_key,checkout_snapshot)
+      VALUES ($1,'manual_cash','payment',10,'ILS','initiated','unclassified-pos-synthetic',$2::jsonb)`,
+    [unknownPayment,JSON.stringify({schema_version:1,site:'פודטראק',items:[
+      {id:unknownProduct,name:'Unclassified',qty:1,customPrice:10},
+    ]})]);
+    assert.equal((await db.query(`SELECT public.rivhit_source_activity_site_resolved(
+      $1::uuid,'פודטראק') AS resolved`,[unknownPayment])).rows[0].resolved,false,
+    'unclassified products remain payable but never auto-post');
+    const foodtruckPayment='00000000-0000-4000-8000-000000000207';
+    await db.query(`INSERT INTO public.payment_transactions
+      (id,provider,operation,amount,currency,status,idempotency_key,checkout_snapshot)
+      VALUES ($1,'manual_cash','payment',10,'ILS','initiated','foodtruck-pos-synthetic',$2::jsonb)`,
+    [foodtruckPayment,JSON.stringify({schema_version:1,site:'פודטראק',items:[
+      {id:foodtruckProduct,name:'Foodtruck',qty:1,customPrice:10},
+    ]})]);
+    assert.equal((await db.query(`SELECT public.rivhit_source_activity_site_resolved(
+      $1::uuid,'פודטראק') AS resolved`,[foodtruckPayment])).rows[0].resolved,true,
+    'Foodtruck evidence remains separate from Barko');
+    for (const [id,key] of [[fieldProduct,'via-other-field'],
+      ['00000000-0000-4000-8000-000000000299','via-unknown-item']]) {
+      await db.exec('SAVEPOINT invalid_via');
+      let rejected=false;
+      try { await db.query(`INSERT INTO public.payment_transactions
+        (provider,operation,amount,currency,status,idempotency_key,checkout_snapshot)
+        VALUES ('manual_cash','payment',10,'ILS','initiated',$1,$2::jsonb)`,
+      [key,snapshot(id)]); }
+      catch (error) { rejected=/accounting_site_mismatch/.test(error.message); }
+      assert.equal(rejected,true,'only catalog-verified Via Ferrata POS lines may use this site');
+      await db.exec('ROLLBACK TO SAVEPOINT invalid_via');
+    }
+    await db.exec('SAVEPOINT mixed_via');
+    let mixedRejected=false;
+    try { await db.query(`INSERT INTO public.payment_transactions
+      (provider,operation,amount,currency,status,idempotency_key,checkout_snapshot)
+      VALUES ('manual_cash','payment',20,'ILS','initiated','via-mixed-field',$1::jsonb)`,
+    [JSON.stringify({ schema_version:1,site:'ויה פרטה',items:[
+      {id:viaProduct,name:'Via',qty:1,customPrice:10},
+      {id:fieldProduct,name:'Other Field',qty:1,customPrice:10},
+    ]})]); }
+    catch (error) { mixedRejected=/accounting_site_mismatch/.test(error.message); }
+    assert.equal(mixedRejected,true,'mixed Field carts must not post as Via Ferrata');
+    await db.exec('ROLLBACK TO SAVEPOINT mixed_via');
+    await db.exec('SAVEPOINT foodtruck_as_park');
+    let foodtruckAsParkRejected=false;
+    try { await db.query(`INSERT INTO public.payment_transactions
+      (provider,operation,amount,currency,status,idempotency_key,checkout_snapshot)
+      VALUES ('manual_cash','payment',10,'ILS','initiated','foodtruck-as-park',$1::jsonb)`,
+    [JSON.stringify({ schema_version:1,site:'טבריה',items:[
+      {id:foodtruckProduct,name:'Foodtruck',qty:1,customPrice:10},
+    ]})]); }
+    catch (error) { foodtruckAsParkRejected=/accounting_site_mismatch/.test(error.message); }
+    assert.equal(foodtruckAsParkRejected,true,'Foodtruck cannot use Barko accounting');
+    await db.exec('ROLLBACK TO SAVEPOINT foodtruck_as_park');
+  } finally { await db.exec('ROLLBACK'); }
   if (process.env.ANAT_PRIVATE_SEED) {
     await db.exec(await readFile(resolve(process.env.ANAT_PRIVATE_SEED), 'utf8'));
     const accountant = (await db.query(`SELECT count(*)::int AS groups,

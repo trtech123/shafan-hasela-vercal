@@ -92,7 +92,7 @@ Deno.serve(async request => {
       }) as typeof saved;
     } else if (body.orderId == null) {
       if (body.site !== undefined &&
-        !['עכו','טבריה','נוף הגליל','שטח','פודטראק','קפה אקסטרים'].includes(String(body.site)))
+        !['עכו','טבריה','נוף הגליל','שטח','פודטראק','קפה אקסטרים','ויה פרטה'].includes(String(body.site)))
         throw new PaymentHttpError(400, 'accounting_site_required');
       saved = await rpc(body.site === undefined
         ? "record_payper_noncard_sale" : "record_payper_noncard_sale_with_site", {
