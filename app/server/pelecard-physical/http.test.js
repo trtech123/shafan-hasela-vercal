@@ -60,21 +60,25 @@ test('standalone CT20 is blocked without a verified sale site while order collec
     workstationCode: 'FRONT_DESK', orderId: paymentId, amountMinor: 100 }))).status, 201);
   assert.equal(s.calls[0][0], 'startOrder');
 });
-test('physical actions admit staff collection roles and reject instructors before reservation', async () => {
+test('physical actions admit admin and cashier and reject operations and instructor before reservation', async () => {
   const s = setup();
   s.deps.hostedEnabled = true;
   s.deps.hostedInitEnabled = true;
-  s.deps.authenticate = async () => ({ id: actor.id, role: 'operations' });
-  const prepare = await createPhysicalHttpHandler(s.deps)(s.request({ action: 'prepareOrder',
-    requestKey, workstationCode: 'FRONT_DESK', orderId: paymentId, amountMinor: 1500 }));
-  const hosted = await createPhysicalHttpHandler(s.deps)(s.request({ action: 'openHosted', requestKey }));
-  assert.equal(prepare.status, 201);
-  assert.equal(hosted.status, 200);
-  assert.equal(s.calls[0][0], 'startOrder');
-  s.deps.authenticate = async () => ({ id: actor.id, role: 'instructor' });
-  assert.equal((await createPhysicalHttpHandler(s.deps)(s.request({ action: 'prepareOrder',
-    requestKey, workstationCode: 'FRONT_DESK', orderId: paymentId, amountMinor: 1500 }))).status, 403);
-  assert.equal(s.calls.length, 2);
+  for (const role of ['admin', 'cashier']) {
+    s.deps.authenticate = async () => ({ id: actor.id, role });
+    assert.equal((await createPhysicalHttpHandler(s.deps)(s.request({ action: 'prepareOrder',
+      requestKey, workstationCode: 'FRONT_DESK', orderId: paymentId, amountMinor: 1500 }))).status, 201);
+    assert.equal((await createPhysicalHttpHandler(s.deps)(s.request({ action: 'openHosted', requestKey }))).status, 200);
+  }
+  assert.deepEqual(s.calls.map(([action]) => action), ['startOrder', 'openHosted', 'startOrder', 'openHosted']);
+  for (const role of ['operations', 'instructor']) {
+    s.deps.authenticate = async () => ({ id: actor.id, role });
+    for (const action of ['prepareOrder', 'openHosted', 'enqueueDirect']) {
+      assert.equal((await createPhysicalHttpHandler(s.deps)(s.request({ action,
+        requestKey, workstationCode: 'FRONT_DESK', orderId: paymentId, amountMinor: 1500 }))).status, 403);
+    }
+  }
+  assert.equal(s.calls.length, 4);
 });
 
 test('instructors cannot prepare, open or dispatch physical payments but may inspect an existing attempt', async () => {
@@ -134,7 +138,7 @@ test('direct enqueue awaits durable acknowledgement for an authorized collection
   assert.deepEqual(s.calls, [['enqueue', paymentId]]);
   s.deps.authenticate = async () => ({ id: actor.id, role: 'operations' });
   s.deps.repository.viewByRequest = async () => ({ ...view, state: 'pending' });
-  assert.equal((await createPhysicalHttpHandler(s.deps)(s.request({ action: 'enqueueDirect', requestKey }))).status, 200);
+  assert.equal((await createPhysicalHttpHandler(s.deps)(s.request({ action: 'enqueueDirect', requestKey }))).status, 403);
   assert.deepEqual(s.calls, [['enqueue', paymentId]]);
 });
 test('enqueue failure never claims or sends J4 and can be retried with the same intent', async () => {
@@ -193,7 +197,7 @@ test('direct capability is visible to collection roles and stays disabled before
     { visible: true, ready: false, route: 'direct', registerReady: true });
   s.deps.authenticate = async () => ({ id: actor.id, role: 'operations' });
   assert.deepEqual(await (await handler(s.request({ action: 'capability' }))).json(),
-    { visible: true, ready: false, route: 'direct', registerReady: true });
+    { visible: false, ready: false, route: 'direct', registerReady: false });
   s.deps.authenticate = async () => actor;
   s.deps.dispatchEnabled = true;
   s.deps.payperEnabled = true;

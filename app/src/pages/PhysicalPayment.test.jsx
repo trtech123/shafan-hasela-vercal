@@ -25,7 +25,7 @@ describe('physical POS checkout', () => {
     expect(requestPhysicalPayment).not.toHaveBeenCalled();
     expect(localStorage.getItem('pelecard.physicalPending.v1')).not.toBeNull();
   });
-  test('operations role can inspect an existing physical attempt without starting another', async () => {
+  test('operations role cannot access physical controls by direct URL', async () => {
     auth.role = 'operations';
     localStorage.setItem('pelecard.physicalPending.v1', JSON.stringify({
       requestKey: '22222222-2222-4222-8222-222222222222', orderId: null, mode: 'direct' }));
@@ -33,9 +33,8 @@ describe('physical POS checkout', () => {
       body.action === 'devices' ? [] : { paymentId: '11111111-1111-4111-8111-111111111111',
         state: 'uncertain', route: 'direct', amountMinor: 1500, registerNumber: '004' });
     render(<MemoryRouter initialEntries={['/payment/physical']}><PhysicalPayment /></MemoryRouter>);
-    expect(await screen.findByText(/מצב התשלום טרם אומת/)).toBeTruthy();
-    expect(requestPhysicalPayment).not.toHaveBeenCalledWith(expect.anything(),
-      expect.objectContaining({ action: 'prepare' }));
+    expect(screen.getByText(/אין הרשאה לגבייה/)).toBeTruthy();
+    expect(requestPhysicalPayment).not.toHaveBeenCalled();
   });
   test('cashier opens the hosted PINPAD page after reserving the frozen intent', async () => {
     localStorage.setItem('pelecard.physicalPending.v1', JSON.stringify({

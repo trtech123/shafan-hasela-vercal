@@ -1,4 +1,4 @@
--- Run on an isolated restored database after migration 202611290002.
+-- Run on an isolated database after migration 202611290002.
 -- All candidate inserts are rolled back; no provider or worker is called.
 BEGIN;
 DO $test$
@@ -22,10 +22,10 @@ BEGIN
     EXCEPTION WHEN OTHERS THEN
       GET STACKED DIAGNOSTICS observed_state = RETURNED_SQLSTATE;
     END;
-    IF actor_role = 'instructor' AND observed_state IS DISTINCT FROM '42501' THEN
-      RAISE EXCEPTION 'instructor_reservation_not_blocked: %', observed_state;
+    IF actor_role IN ('instructor', 'operations') AND observed_state IS DISTINCT FROM '42501' THEN
+      RAISE EXCEPTION 'unauthorized_reservation_not_blocked: %, %', actor_role, observed_state;
     END IF;
-    IF actor_role <> 'instructor' AND observed_state IS DISTINCT FROM '23503' THEN
+    IF actor_role IN ('admin', 'cashier') AND observed_state IS DISTINCT FROM '23503' THEN
       RAISE EXCEPTION 'staff_role_blocked_before_foreign_key: %, %', actor_role, observed_state;
     END IF;
   END LOOP;

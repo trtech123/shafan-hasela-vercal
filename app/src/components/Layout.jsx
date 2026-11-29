@@ -22,7 +22,7 @@ const allNavItems = [
 { path: "/leads", label: "לידים", icon: UserSearch, roles: ["admin"] },
 { path: "/chatbot-handoffs", label: "תור שפן", icon: MessageSquareText, roles: ["admin", "אחמ\"ש"] },
 { path: "/accounting-operations", label: "בקרת הנה״ח", icon: Landmark, roles: ["admin", "אחמ\"ש"] },
-{ path: "/cashregister", label: "קופה", icon: MonitorSmartphone, roles: ["admin", "אחמ\"ש", "קופאי"] },
+{ path: "/cashregister", label: "קופה", icon: MonitorSmartphone, roles: ["admin", "קופאי"] },
 { path: "/physical-terminal-settings", label: "הגדרות מסופונים", icon: MonitorSmartphone, roles: ["admin"] },
 { path: "/sales-report", label: "דוח קופה", icon: BarChart2, roles: ["admin"] },
 { path: "/revenue-report", label: "דוח הכנסות", icon: BarChart2, roles: ["admin"] },

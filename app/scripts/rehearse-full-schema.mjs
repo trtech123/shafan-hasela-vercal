@@ -341,6 +341,12 @@ try {
   assert.equal(forbidden, true, 'an actor without an application profile cannot read collection');
   await db.query('INSERT INTO auth.users(id,email) VALUES($1,$2)', [outsider, 'instructor@example.invalid']);
   await db.query("UPDATE public.profiles SET role='instructor' WHERE id=$1", [outsider]);
+  const operations = '00000000-0000-4000-8000-000000000009';
+  const admin = '00000000-0000-4000-8000-000000000099';
+  for (const [id, role] of [[operations, 'operations'], [admin, 'admin']]) {
+    await db.query('INSERT INTO auth.users(id,email) VALUES($1,$2)', [id, `${role}@example.invalid`]);
+    await db.query('UPDATE public.profiles SET role=$2 WHERE id=$1', [id, role]);
+  }
   current = 'physical collection role guard on combined schema';
   const fakePhysicalIntent = actorId => db.query(`INSERT INTO public.physical_payment_intents
     (payment_id,request_key,created_by,workstation_code,register_number,
@@ -349,16 +355,15 @@ try {
       '2814926015',100,'{}'::jsonb,
       '{"kind":"organization","name":"Guard test","identity":"123456789","email":"guard@example.invalid","vatApplicable":true}'::jsonb)`,
   [actorId]);
-  let instructorInsertError;
-  try { await fakePhysicalIntent(outsider); }
-  catch (error) { instructorInsertError = error; }
-  assert.equal(instructorInsertError?.code, '42501',
-    'instructor must be rejected before a physical intent can be stored');
-  let cashierInsertError;
-  try { await fakePhysicalIntent(cashier); }
-  catch (error) { cashierInsertError = error; }
-  assert.equal(cashierInsertError?.code, '23503',
-    'cashier must pass the role guard and reach the synthetic missing-payment FK');
+  for (const [id, role, expected] of [
+    [outsider, 'instructor', '42501'], [operations, 'operations', '42501'],
+    [cashier, 'cashier', '23503'], [admin, 'admin', '23503'],
+  ]) {
+    let error;
+    try { await fakePhysicalIntent(id); } catch (caught) { error = caught; }
+    assert.equal(error?.code, expected,
+      `${role} must ${expected === '42501' ? 'be denied by the trigger' : 'pass the role guard'} under service authority`);
+  }
   const physicalRpcPrivileges = (await db.query(`SELECT
     has_function_privilege('authenticated',
       'public.reserve_physical_order_payment(uuid,uuid,text,uuid,integer)','EXECUTE') AS browser,
@@ -601,6 +606,14 @@ try {
         $1,gen_random_uuid(),'GENERAL',$2,60100)`, [cashier, physicalOrder]);
     } catch (error) { overpayRejected = /physical_order_balance_mismatch/.test(error.message); }
     assert.equal(overpayRejected, true, 'physical reservation must enforce remaining balance');
+    for (const [id, role] of [[operations, 'operations'], [outsider, 'instructor']]) {
+      let code;
+      try {
+        await db.query(`SELECT public.reserve_physical_order_payment(
+          $1,gen_random_uuid(),'GENERAL',$2,60000)`, [id, physicalOrder]);
+      } catch (error) { code = error.code; }
+      assert.equal(code, '42501', `${role} cannot bypass the collection guard via the service RPC`);
+    }
     const physical = (await db.query(`SELECT public.reserve_physical_order_payment(
       $1,gen_random_uuid(),'GENERAL',$2,60000) AS value`, [cashier, physicalOrder])).rows[0].value;
     assert.equal(physical.amountMinor, 60000);
