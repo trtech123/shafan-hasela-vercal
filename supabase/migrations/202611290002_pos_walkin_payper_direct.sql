@@ -208,7 +208,7 @@ BEGIN
   SELECT role::text INTO role_name FROM public.profiles WHERE id=p_actor_id;
   IF role_name NOT IN ('admin','cashier') OR p_request_key IS NULL
   THEN RAISE EXCEPTION 'cash_sale_forbidden' USING ERRCODE='42501'; END IF;
-  IF p_site IS NULL OR p_site NOT IN ('עכו','טבריה','נוף הגליל','שטח','פודטראק','קפה אקסטרים')
+  IF p_site IS NULL OR p_site NOT IN ('עכו','טבריה','נוף הגליל','שטח','פודטראק','קפה אקסטרים','ויה פרטה')
   THEN RAISE EXCEPTION 'accounting_site_invalid' USING ERRCODE='23514'; END IF;
   SELECT * INTO existing FROM public.payper_noncard_payments WHERE request_key=p_request_key;
   IF FOUND THEN
