@@ -341,6 +341,31 @@ try {
   assert.equal(forbidden, true, 'an actor without an application profile cannot read collection');
   await db.query('INSERT INTO auth.users(id,email) VALUES($1,$2)', [outsider, 'instructor@example.invalid']);
   await db.query("UPDATE public.profiles SET role='instructor' WHERE id=$1", [outsider]);
+  current = 'physical collection role guard on combined schema';
+  const fakePhysicalIntent = actorId => db.query(`INSERT INTO public.physical_payment_intents
+    (payment_id,request_key,created_by,workstation_code,register_number,
+     terminal_number,amount_minor,checkout_snapshot,billing_snapshot)
+    VALUES(gen_random_uuid(),gen_random_uuid(),$1,'GENERAL','004',
+      '2814926015',100,'{}'::jsonb,
+      '{"kind":"organization","name":"Guard test","identity":"123456789","email":"guard@example.invalid","vatApplicable":true}'::jsonb)`,
+  [actorId]);
+  let instructorInsertError;
+  try { await fakePhysicalIntent(outsider); }
+  catch (error) { instructorInsertError = error; }
+  assert.equal(instructorInsertError?.code, '42501',
+    'instructor must be rejected before a physical intent can be stored');
+  let cashierInsertError;
+  try { await fakePhysicalIntent(cashier); }
+  catch (error) { cashierInsertError = error; }
+  assert.equal(cashierInsertError?.code, '23503',
+    'cashier must pass the role guard and reach the synthetic missing-payment FK');
+  const physicalRpcPrivileges = (await db.query(`SELECT
+    has_function_privilege('authenticated',
+      'public.reserve_physical_order_payment(uuid,uuid,text,uuid,integer)','EXECUTE') AS browser,
+    has_function_privilege('service_role',
+      'public.reserve_physical_order_payment(uuid,uuid,text,uuid,integer)','EXECUTE') AS server`)).rows[0];
+  assert.deepEqual(physicalRpcPrivileges, { browser: false, server: true });
+  current = 'order collection on full schema';
   const instructorView = (await db.query('SELECT public.get_payper_order_collection($1,$2) AS value',
     [outsider, order])).rows[0].value;
   assert.equal(instructorView.orderId, order, 'current physical role policy permits read-only status');
