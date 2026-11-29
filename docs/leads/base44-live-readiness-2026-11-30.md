@@ -11,7 +11,7 @@
 - After successful forwarding, Base44 also creates its own `Lead` and calls `notifyLead`, which emails `info.shafan@gmail.com`. Live public-form acceptance tests will therefore send operational notification emails as part of existing behavior; include this in release authorization.
 - The unpublished Base44 source built successfully into a temporary sandbox directory; the sandbox Git tree remained clean. Focused local receiver, sender, repository, and Leads UI tests passed. No public submission was made.
 
-## Exact correction and release sequence requiring approval
+## Approved release sequence
 
 1. Keep the existing public page working during preparation. The unpublished diff was scoped to the lead integration and minor Base44 package updates; validate its build before publication.
 2. Generate one new high-entropy, no-whitespace shared secret in an authorized secret manager. Set the same value in Supabase as `LANDING_LEADS_WEBHOOK_SECRET` and in Base44 as `LANDING_LEADS_WEBHOOK_SECRET`. Do not print it in a shell, chat, log, repository or browser bundle. The current Supabase secret was not retained outside Supabase, so equality with either Base44 secret cannot be proven read-only.
@@ -20,4 +20,11 @@
 5. Review the Base44 unpublished diff, then publish only the intended form changes. Submit one synthetic lead from each form location and verify the two leads and their source in the Shafan Hasela Leads module. Existing `notifyLead` will email the operational mailbox for these tests.
 6. Rollback: disable `LANDING_LEADS_ENABLED` in Supabase to stop new ingestion, retain all existing leads and audit rows, and restore the previous Base44 published site/function if the cutover fails. Do not delete or rewrite customer leads. Secret rotation rollback must be coordinated at both ends; do not restore one side alone.
 
-No Base44 publication, Supabase secret change, synthetic Production lead, or public submission was performed during this read-only preparation.
+## Controlled Production activation (2026-11-30 Israel time)
+
+- Management approved the coordinated activation. A fresh 48-byte random signing secret was generated in memory and set under `LANDING_LEADS_WEBHOOK_SECRET` in both server-side secret managers. No value was written to this repository or printed. The old Base44 `WEBHOOK_SECRET` name is no longer read by `forwardLead`.
+- The one-line `forwardLead` correction was saved as Base44 checkpoint `6b0cb6a0b88f5c1136fa984a` and deployed as the only changed function. A direct synthetic signed submission returned `delivered: true, duplicate: false`; a deliberate repeat of the **same** submission ID returned `delivered: true, duplicate: true`. Supabase has one submission row for this lead. A separate invalid-HMAC request returned `401 invalid_signature`.
+- The reviewed checkpoint was published through Base44's official deploy API. Its reported Git commit is `ea9a5ee9eaad30b8f273154ab688e9e887cae0a0`; the public domain served a new asset containing `forwardLead` and no HMAC header or server secret name.
+- One clearly marked synthetic submission through the top public form and one through the bottom public form each displayed the success dialog. Read-only Supabase queries found each as one `landing_page` lead with one submission row, correct name, phone, topic attribution and inquiry. Both were also visible in the authorized Shafan Hasela Leads screen.
+- Base44 `NewLead` email statistics for the UTC day reported three sent and three delivered in total. This is consistent with the two public-form tests and an earlier notification, but the aggregate API does **not** expose a per-message receipt, so individual notification delivery cannot be asserted from that statistic alone. The connected Gmail account is not the business mailbox.
+- The landing page returned HTTP 200 after publication. Existing payment, Payper, Pelecard, Rivhit, and financial settings were not touched. Temporary local deployment files were removed.
