@@ -41,6 +41,12 @@ export function posRuntime():PosDependencies{
       return {...view,accounting:data?{state:data.state,documentNumber:data.document_number,
         documentUrl:data.document_url,code:data.reconciliation_code}:null};
     },
+    isWalkin:async paymentId=>{
+      const {data,error}=await client.from('pos_walkin_payments')
+        .select('payment_id').eq('payment_id',paymentId).maybeSingle();
+      if(error)throw new Error('walkin_source_unavailable');
+      return data?.payment_id===paymentId;
+    },
     async get(paymentId){const rows=await rpc('get_pos_pelecard_attempt',{p_payment_id:paymentId});return Array.isArray(rows)&&rows.length===1?rows[0]:null;},
     observe:(paymentId,state,lookup,transaction,correlation)=>rpc('observe_pos_pelecard',{
       p_payment_id:paymentId,p_hosted_state:state,p_lookup_status:lookup,
