@@ -4,7 +4,7 @@ export const posPendingKey = 'pelecard.posPending.v1';
 export const posPendingKeyForActor = actorId => validOrderId(actorId)
   ? `${posPendingKey}.${actorId}` : null;
 
-const safeCodes=new Set(['capability_disabled','pos_payment_in_progress','catalog_item_unavailable',
+const safeCodes=new Set(['capability_disabled','walkin_disabled','pos_payment_in_progress','catalog_item_unavailable',
   'cart_invalid','cart_line_invalid','cart_amount_invalid','discount_invalid','request_key_conflict',
   'pos_payment_forbidden','invalid_input','payment_database_unavailable',
   'billing_identity_required','billing_email_required','accounting_site_invalid',
@@ -12,6 +12,7 @@ const safeCodes=new Set(['capability_disabled','pos_payment_in_progress','catalo
 export function posPaymentErrorMessage(code){
   const messages={
     capability_disabled:'תשלום פלאקארד בקופה מושבת כעת. לא נשמר סל חדש; פנו למנהל לפני ניסיון נוסף.',
+    walkin_disabled:'מכירה מזדמנת ללא פרטי לקוח עדיין אינה זמינה. לא נשמר סל לתשלום; פנו למנהל.',
     pos_payment_in_progress:'קיים ניסיון תשלום קודם לסל זה. אין להתחיל גבייה נוספת באותו סל; בדקו את הניסיון הקיים.',
     catalog_item_unavailable:'המוצר או השירות אינו פעיל בקטלוג או שמחירו אינו תקין. חזרו לקופה ובדקו את הפריט.',
     cart_invalid:'הסל אינו תקין. חזרו לקופה ובחרו פריט פעיל.',

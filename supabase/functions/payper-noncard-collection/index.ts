@@ -3,6 +3,9 @@ import { paymentCorsHeaders, paymentJson, PaymentHttpError } from
   "../pelecard-order-payment/_deployed_shared/payment-http.ts";
 import { buildNoncardPayperRequest, dispatchNoncardPayper, noncardCollectionAllowed, type NoncardSource } from
   "../_shared/payper/noncard.ts";
+import { buildWalkinInvoiceReceipt, dispatchWalkinInvoiceReceipt } from
+  "../_shared/payper/walkin-direct.ts";
+import { walkinCashAllowed } from "../_shared/payper/walkin-capability.ts";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const required = (name: string) => {
@@ -34,6 +37,7 @@ Deno.serve(async request => {
     if (profileError || !profile || (body.action !== "status" && !noncardRole))
       throw new PaymentHttpError(403, "forbidden");
     const actorId = identity.user.id;
+    const canCollectWalkinCash = () => walkinCashAllowed(actorId, name => Deno.env.get(name));
     const rpc = async (name: string, args: Record<string, unknown>) => {
       const result = await client.rpc(name, args);
       if (result.error) {
@@ -49,7 +53,7 @@ Deno.serve(async request => {
       return paymentJson({ collectionEnabled: {
         cash: noncardCollectionAllowed("cash", actorId, name => Deno.env.get(name)),
         check: noncardCollectionAllowed("check", actorId, name => Deno.env.get(name)),
-      } }, 200, cors);
+      }, walkinCashEnabled: canCollectWalkinCash() }, 200, cors);
     if (body.action === "status") {
       if (typeof body.orderId !== "string" || !uuid.test(body.orderId))
         throw new PaymentHttpError(400, "order_id_invalid");
@@ -78,7 +82,14 @@ Deno.serve(async request => {
       throw new PaymentHttpError(400, "request_invalid");
     if (body.method !== "check" && body.method !== "cash")
       throw new PaymentHttpError(400, "method_invalid");
-    if (!noncardCollectionAllowed(body.method, actorId, name => Deno.env.get(name)))
+    const walkin = body.billing && typeof body.billing === "object" && !Array.isArray(body.billing)
+      && (body.billing as Record<string,unknown>).kind === "walkin";
+    if (walkin && (body.method !== "cash" || body.orderId != null ||
+      Object.keys(body.billing as Record<string,unknown>).sort().join(",") !== "kind" ||
+      body.documentType !== "invoice-receipt" || body.referenceDocumentId != null ||
+      !canCollectWalkinCash()))
+      throw new PaymentHttpError(503, "walkin_disabled");
+    if (!walkin && !noncardCollectionAllowed(body.method, actorId, name => Deno.env.get(name)))
       throw new PaymentHttpError(503, "collection_disabled");
     let saved: { paymentId: string; saleId: string; receiptNumber: string; created: boolean;
       orderId?: string; balanceMinor?: number };
@@ -94,7 +105,11 @@ Deno.serve(async request => {
       if (body.site !== undefined &&
         !['עכו','טבריה','נוף הגליל','שטח','פודטראק','קפה אקסטרים','ויה פרטה'].includes(String(body.site)))
         throw new PaymentHttpError(400, 'accounting_site_required');
-      saved = await rpc(body.site === undefined
+      saved = walkin ? await rpc("record_pos_walkin_cash_sale", {
+        p_actor_id: actorId, p_request_key: body.requestKey, p_lines: body.lines,
+        p_discount: body.discount ?? null, p_expected_minor: body.amountMinor,
+        p_site: body.site,
+      }) as typeof saved : await rpc(body.site === undefined
         ? "record_payper_noncard_sale" : "record_payper_noncard_sale_with_site", {
         p_actor_id: actorId, p_request_key: body.requestKey, p_method: body.method,
         p_lines: body.lines,
@@ -117,7 +132,50 @@ Deno.serve(async request => {
       balanceMinor: saved.balanceMinor ?? null, accounting: {
         state: ledger.state, documentNumber: ledger.document_number,
         documentUrl: ledger.document_url, code: ledger.reconciliation_code,
+        ...(walkin ? { delivery: "not_requested" } : {}),
       } });
+    if (walkin) {
+      if (!saved.created || ledger.state !== "source_frozen") return paymentJson(view(), 200, cors);
+      let document;
+      try {
+        const { data: control, error: controlError } = await client.from("payper_walkin_control")
+          .select("enabled,customer_system_id").eq("singleton", true).single();
+        if (controlError || !control?.enabled) throw new Error("walkin_control_unavailable");
+        const config = { apiKey: required("PAYPER_DIRECT_API_KEY"),
+          apiUser: required("PAYPER_DIRECT_API_USER"),
+          customerSystemId: Number(control.customer_system_id) };
+        if (Number(ledger.source_facts?.customerSystemId) !== Number(control.customer_system_id))
+          throw new Error("walkin_customer_mismatch");
+        document = { body: buildWalkinInvoiceReceipt(ledger.source_facts, config), config };
+      } catch {
+        await rpc("hold_payper_source", { p_payment_id: saved.paymentId });
+        ledger.state = "source_blocked";
+        ledger.reconciliation_code = "pre_dispatch_review_required";
+        return paymentJson(view(), 200, cors);
+      }
+      const reservationId = await rpc("reserve_check_payper_dispatch", { p_payment_id: saved.paymentId });
+      const outcome = await dispatchWalkinInvoiceReceipt(document.body,
+        { ...document.config, reservationId: String(reservationId), enabled: true });
+      try {
+        await rpc("record_walkin_payper_outcome", {
+          p_payment_id: saved.paymentId, p_state: outcome.state,
+          p_document_number: outcome.state === "succeeded" ? outcome.documentNumber : null,
+          p_document_system_id: outcome.state === "succeeded" ? outcome.documentSystemId : null,
+          p_document_url: outcome.state === "succeeded" ? outcome.documentUrl : null,
+          p_code: outcome.state === "succeeded" ? null : outcome.safeCode,
+        });
+      } catch {
+        // The durable one-shot reservation remains; manual reconciliation is mandatory.
+        ledger.state = "dispatch_reserved";
+        ledger.reconciliation_code = "provider_outcome_unpersisted";
+        return paymentJson(view(), 200, cors);
+      }
+      ledger.state = outcome.state;
+      ledger.document_number = outcome.state === "succeeded" ? outcome.documentNumber : null;
+      ledger.document_url = outcome.state === "succeeded" ? outcome.documentUrl : null;
+      ledger.reconciliation_code = outcome.state === "succeeded" ? null : outcome.safeCode;
+      return paymentJson({ ...view(), accounting: { ...view().accounting, delivery: "not_requested" } }, 200, cors);
+    }
     const dispatchFlag = body.method === "cash"
       ? "PAYPER_CASH_DISPATCH_ENABLED" : "PAYPER_CHECK_DISPATCH_ENABLED";
     if (!saved.created || ledger.state !== "source_frozen" ||

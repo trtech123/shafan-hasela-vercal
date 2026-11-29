@@ -23,12 +23,30 @@ export function posRuntime():PosDependencies{
       return profileError||!data?null:{id:user.id,role:String(data.role)};
     }},
     call:createPosLiveAdapter(read),
-    reserve:(actorId,requestKey,lines,discount,billing)=>rpc(billing.site
-      ? 'reserve_pos_pelecard_with_site' : 'reserve_pos_pelecard',{
-      p_actor_id:actorId,p_request_key:requestKey,p_lines:lines,p_discount:discount,p_billing:billing,
-      ...(billing.site ? {p_site:billing.site} : {})}),
-    view:(actorId,locator)=>rpc(locator.paymentId?'get_pos_pelecard_view':'get_pos_pelecard_view_by_request',{
-      p_actor_id:actorId,...(locator.paymentId?{p_payment_id:locator.paymentId}:{p_request_key:locator.requestKey})}),
+    reserve:(actorId,requestKey,lines,discount,billing)=>billing.kind==='walkin'
+      ?rpc('reserve_pos_walkin_pelecard',{p_actor_id:actorId,p_request_key:requestKey,
+        p_lines:lines,p_discount:discount,p_site:billing.site??null})
+      :rpc(billing.site ? 'reserve_pos_pelecard_with_site' : 'reserve_pos_pelecard',{
+        p_actor_id:actorId,p_request_key:requestKey,p_lines:lines,p_discount:discount,p_billing:billing,
+        ...(billing.site ? {p_site:billing.site} : {})}),
+    view:async(actorId,locator)=>{
+      const view=await rpc(locator.paymentId?'get_pos_pelecard_view':'get_pos_pelecard_view_by_request',{
+        p_actor_id:actorId,...(locator.paymentId?{p_payment_id:locator.paymentId}:{p_request_key:locator.requestKey})
+      }) as Awaited<ReturnType<PosDependencies['view']>>;
+      if(!view||view.status!=='succeeded'||typeof view.paymentId!=='string')return view;
+      const {data,error}=await client.from('payper_document_ledger')
+        .select('state,document_number,document_url,reconciliation_code')
+        .eq('payment_id',view.paymentId).maybeSingle();
+      if(error)throw new Error('accounting_state_unavailable');
+      return {...view,accounting:data?{state:data.state,documentNumber:data.document_number,
+        documentUrl:data.document_url,code:data.reconciliation_code}:null};
+    },
+    isWalkin:async paymentId=>{
+      const {data,error}=await client.from('pos_walkin_payments')
+        .select('payment_id').eq('payment_id',paymentId).maybeSingle();
+      if(error)throw new Error('walkin_source_unavailable');
+      return data?.payment_id===paymentId;
+    },
     async get(paymentId){const rows=await rpc('get_pos_pelecard_attempt',{p_payment_id:paymentId});return Array.isArray(rows)&&rows.length===1?rows[0]:null;},
     observe:(paymentId,state,lookup,transaction,correlation)=>rpc('observe_pos_pelecard',{
       p_payment_id:paymentId,p_hosted_state:state,p_lookup_status:lookup,

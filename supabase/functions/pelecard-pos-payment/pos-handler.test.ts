@@ -12,9 +12,10 @@ function setup(role='cashier'){
   const observe=vi.fn(async(_id:string,nextState:string)=>{hostedState=nextState;});
   const finalize=vi.fn(async()=>{state='succeeded';saleId='55555555-5555-4555-8555-555555555555';});
   const onPaymentFinalized=vi.fn();
+  const isWalkin=vi.fn(async()=>false);
   const log=vi.fn();
   const deps:PosDependencies={read:()=> 'true',allowedOrigins:['https://example.org'],log,
-    auth:{authenticate:async()=>({id:actorId,role})},reserve,
+    auth:{authenticate:async()=>({id:actorId,role})},reserve,isWalkin,
     view:async()=>({paymentId,amountMinor:100,currency:'ILS',status:state,saleId,
       receiptNumber:saleId?'RCP-1':null,hostedState,hostedExpiresAt:'2099-01-01T00:00:00Z',
       redirectUrl:`https://gateway20.pelecard.biz/PaymentGW?transactionId=${paymentId}`,canVerify:state==='pending_provider',dispatchStarted:state!=='initiated'}),
@@ -25,11 +26,54 @@ function setup(role='cashier'){
   const handler=createPosHandler(deps);
   const post=(body:unknown,auth=true)=>handler(new Request('https://example.org/payment',{method:'POST',
     headers:{'Content-Type':'application/json',...(auth?{Authorization:'Bearer valid'}:{})},body:JSON.stringify(body)}));
-  return {post,deps,reserve,call,observe,finalize,onPaymentFinalized,log,setPending:()=>{state='pending_provider'},setPaid:()=>{state='succeeded';saleId='55555555-5555-4555-8555-555555555555'}};
+  return {post,deps,reserve,call,observe,finalize,onPaymentFinalized,isWalkin,log,setPending:()=>{state='pending_provider'},setPaid:()=>{state='succeeded';saleId='55555555-5555-4555-8555-555555555555'}};
 }
 const prepared={action:'prepare',requestKey,lines:[{kind:'product',id:productId,qty:1}],discount:null,
   billing:{kind:'person',name:'Test Customer',identity:'123456782',email:'test@example.com'}};
 describe('POS Edge payment boundary',()=>{
+  test('walk-in mode is refused unless the independent server switch is enabled',async()=>{
+    const s=setup();const original=s.deps.read;
+    s.deps.read=(name:string)=>name==='PAYPER_WALKIN_ENABLED'?undefined:original(name);
+    const response=await s.post({...prepared,billing:{kind:'walkin'}});
+    expect(response.status).toBe(503);
+    expect(s.reserve).not.toHaveBeenCalled();
+  });
+  test('cash-only activation cannot open a walk-in card charge by direct server call',async()=>{
+    const s=setup();const original=s.deps.read;
+    s.deps.read=(name:string)=>name==='PAYPER_WALKIN_CARD_ENABLED'?undefined:original(name);
+    const response=await s.post({...prepared,billing:{kind:'walkin'}});
+    expect(response.status).toBe(503);
+    expect(s.reserve).not.toHaveBeenCalled();
+    expect(s.call).not.toHaveBeenCalled();
+  });
+  test('turning card off also blocks initialization of an earlier prepared walk-in intent',async()=>{
+    const s=setup();s.isWalkin.mockResolvedValue(true);
+    const original=s.deps.read;
+    s.deps.read=(name:string)=>name==='PAYPER_WALKIN_CARD_ENABLED'?undefined:original(name);
+    const response=await s.post({action:'initialize',requestKey});
+    expect(response.status).toBe(503);
+    expect(s.call).not.toHaveBeenCalled();
+  });
+  test('walk-in mode cannot reserve a charge without direct Payper credentials',async()=>{
+    const s=setup();const original=s.deps.read;
+    s.deps.read=(name:string)=>name==='PAYPER_DIRECT_API_KEY'?undefined:original(name);
+    const response=await s.post({...prepared,billing:{kind:'walkin'}});
+    expect(response.status).toBe(503);
+    expect(s.reserve).not.toHaveBeenCalled();
+  });
+  test.each(['admin','cashier'])('%s may reserve a no-identity walk-in cart when enabled',async role=>{
+    const s=setup(role);const response=await s.post({...prepared,billing:{kind:'walkin'}});
+    expect(response.status).toBe(201);
+    expect(s.reserve).toHaveBeenCalledWith(actorId,requestKey,prepared.lines,null,{kind:'walkin'});
+  });
+  test('walk-in cannot smuggle personal fields or skip staff authorization',async()=>{
+    const s=setup('instructor');
+    expect((await s.post({...prepared,billing:{kind:'walkin'}})).status).toBe(403);
+    expect(s.reserve).not.toHaveBeenCalled();
+    const admin=setup();
+    expect((await admin.post({...prepared,billing:{kind:'walkin',identity:'000000000'}})).status).toBe(400);
+    expect(admin.reserve).not.toHaveBeenCalled();
+  });
   test('rejects missing invoice billing before reserving a standalone charge',async()=>{
     const s=setup();const response=await s.post({...prepared,billing:{kind:'person',name:'',identity:'',email:''}});
     expect(response.status).toBe(422);

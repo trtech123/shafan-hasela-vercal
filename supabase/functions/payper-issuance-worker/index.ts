@@ -3,6 +3,8 @@ import { createPayperIssuanceRuntime } from "../_shared/payper/runtime.ts";
 import { createPayperWorkerHandler, runPayperIssuanceBatch } from "../_shared/payper/worker.ts";
 import { createPelecardPayperProvider } from "../_shared/payper/provider.ts";
 import { lookupVerifiedPayment } from "../_shared/payper/diagnostic.ts";
+import { createPayperLedger } from "../_shared/payper/ledger.ts";
+import { issueWalkinDocument, dispatchWalkinInvoiceReceipt } from "../_shared/payper/walkin-issuance.ts";
 
 function required(name: string): string {
   const value = Deno.env.get(name)?.trim();
@@ -41,6 +43,55 @@ Deno.serve(async (request) => {
       if (error || !Array.isArray(data)) throw new Error("payper_candidates_unavailable");
       const selectedPaymentId = targetPaymentId ?? data[0]?.payment_id;
       if (!selectedPaymentId) return { processed: 0, succeeded: 0, held: 0 };
+      const { data: walkin, error: walkinError } = await client.from("pos_walkin_payments")
+        .select("customer_system_id").eq("payment_id", selectedPaymentId).maybeSingle();
+      if (walkinError) throw new Error("walkin_source_unavailable");
+      if (walkin) {
+        // A marked walk-in payment can never fall through to the legacy
+        // Pelecard wrapper, even if this new route is disabled or misconfigured.
+        if (Deno.env.get("PAYPER_WALKIN_ENABLED") !== "true" ||
+          Deno.env.get("PAYPER_WALKIN_CARD_ENABLED") !== "true")
+          return { processed: 0, succeeded: 0, held: 0 };
+        const { data: walkinControl, error: controlError } = await client.from("payper_walkin_control")
+          .select("enabled,customer_system_id").eq("singleton", true).single();
+        if (controlError || !walkinControl?.enabled ||
+          walkinControl.customer_system_id !== walkin.customer_system_id)
+          return { processed: 0, succeeded: 0, held: 0 };
+        const config = { apiKey: required("PAYPER_DIRECT_API_KEY"),
+          apiUser: required("PAYPER_DIRECT_API_USER"),
+          customerSystemId: Number(walkin.customer_system_id) };
+        const ledger = createPayperLedger(client, true);
+        const lookup = createPelecardPayperProvider({ credentials: {
+          terminalNumber: required("PELECARD_TERMINAL"), user: required("PELECARD_USER"),
+          password: required("PELECARD_PASSWORD"),
+        }, dispatchEnabled: false }).lookupTransaction;
+        return runPayperIssuanceBatch({
+          listCandidates: async () => data.map(row => row.payment_id),
+          targetPaymentId: selectedPaymentId,
+          holdFailure: ledger.holdFailure,
+          issue: id => issueWalkinDocument(id, {
+            config, lookup,
+            freeze: async paymentId => {
+              const { data: facts, error } = await client.rpc("freeze_walkin_payper_source",
+                { p_payment_id: paymentId });
+              if (error || !facts) throw new Error("walkin_freeze_source_failed");
+              return facts;
+            },
+            reserve: ledger.reserveDispatch,
+            dispatch: (body, options) => dispatchWalkinInvoiceReceipt(body, options),
+            record: async (paymentId, outcome) => {
+              const { error } = await client.rpc("record_walkin_payper_outcome", {
+                p_payment_id: paymentId, p_state: outcome.state,
+                p_document_number: outcome.state === "succeeded" ? outcome.documentNumber : null,
+                p_document_system_id: outcome.state === "succeeded" ? outcome.documentSystemId : null,
+                p_document_url: outcome.state === "succeeded" ? outcome.documentUrl : null,
+                p_code: outcome.state === "succeeded" ? null : outcome.safeCode,
+              });
+              if (error) throw new Error("walkin_record_outcome_failed");
+            },
+          }),
+        });
+      }
       const runtime = createPayperIssuanceRuntime({ serviceClient: client, env: {
         PELECARD_TERMINAL: Deno.env.get("PELECARD_TERMINAL"),
         PELECARD_USER: Deno.env.get("PELECARD_USER"),

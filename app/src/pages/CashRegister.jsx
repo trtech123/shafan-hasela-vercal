@@ -66,6 +66,7 @@ export default function CashRegister() {
   const checkRequestKey = useRef(null);
   const [manualSaleSaving, setManualSaleSaving] = useState(false);
   const [noncardEnabled, setNoncardEnabled] = useState({ cash: false, check: false });
+  const [walkinCashEnabled, setWalkinCashEnabled] = useState(false);
   const physicalFlag = import.meta.env.VITE_PELECARD_PHYSICAL_ENABLED === 'true';
   const standalonePhysicalGate = import.meta.env.VITE_STANDALONE_CT20_ENABLED === 'true';
   const physicalRoute = import.meta.env.VITE_PELECARD_PHYSICAL_DIRECT_ENABLED === 'true' ? 'direct' : 'hosted';
@@ -86,10 +87,14 @@ export default function CashRegister() {
     let active = true;
     supabase.functions.invoke('payper-noncard-collection', { body: { action: 'capabilities' } })
       .then(({ data, error }) => {
-        if (active && !error) setNoncardEnabled({
-          cash: data?.collectionEnabled?.cash === true,
-          check: data?.collectionEnabled?.check === true,
-        });
+        if (active && !error) {
+          const identifiedCash = data?.collectionEnabled?.cash === true;
+          const walkinCash = import.meta.env.VITE_POS_WALKIN_CASH_ENABLED === 'true' &&
+            data?.walkinCashEnabled === true;
+          setWalkinCashEnabled(walkinCash);
+          setNoncardEnabled({ cash: identifiedCash || walkinCash,
+            identifiedCash, check: data?.collectionEnabled?.check === true });
+        }
       })
       .catch(() => {});
     return () => { active = false; };
@@ -291,7 +296,7 @@ export default function CashRegister() {
       // existing route is only a read-only result or recovery screen.
       if (!result.canResume || !result.redirectUrl) navigate('/payment/pos', { state: { checkoutId: requestKey, cart } });
     } catch (reason) {
-      const safe = ['capability_disabled', 'catalog_item_unavailable', 'cart_invalid',
+      const safe = ['capability_disabled', 'walkin_disabled', 'catalog_item_unavailable', 'cart_invalid',
         'cart_line_invalid', 'cart_amount_invalid', 'discount_invalid', 'pos_payment_forbidden',
         'request_key_conflict', 'pos_payment_in_progress',
         'billing_identity_required',
@@ -389,8 +394,11 @@ export default function CashRegister() {
         onConfirm={handlePaymentConfirm}
         manualSaleSaving={manualSaleSaving}
         manualMethodsEnabled={canUseLegacyManualSale}
-        noncardEnabled={{ cash: noncardEnabled.cash && accountingSite === standaloneSite && Boolean(standaloneSite),
+        noncardEnabled={{ ...noncardEnabled,
+          cash: noncardEnabled.cash && accountingSite === standaloneSite && Boolean(standaloneSite),
           check: noncardEnabled.check && accountingSite === standaloneSite && Boolean(standaloneSite) }}
+        walkinCashEnabled={walkinCashEnabled && !linkedOrder?.id &&
+          accountingSite === standaloneSite && Boolean(standaloneSite)}
         onPelecard={handlePelecardStart}
         pelecardBusy={digitalBusy}
         paymentError={paymentError || (!standaloneSite
@@ -403,6 +411,8 @@ export default function CashRegister() {
         physicalTerminalEnabled={Boolean(standalonePhysicalGate && physicalFlag && physicalReady &&
           canPayPhysical && canHostedCart && !linkedOrder?.id && !physicalBusy)}
         pelecardEnabled={canPayOrder && (Boolean(linkedOrder?.id)||canHostedCart)}
+        walkinEnabled={import.meta.env.VITE_POS_WALKIN_ENABLED === 'true' &&
+          canPayOrder && canHostedCart && !linkedOrder?.id}
         pelecardHint={linkedOrder?.id?'מעבר לתשלום ההזמנה השמורה; הסכום לפי ההזמנה':
           canHostedCart?`מתחם ${standaloneSite}; מחירי הקטלוג והסכום יאומתו בשרת לפני מעבר לפלאקארד`:
           'תשלום פלאקארד דורש מחיר קטלוג קבוע וללא שינוי ידני; הנחה מחייבת מנהל'}

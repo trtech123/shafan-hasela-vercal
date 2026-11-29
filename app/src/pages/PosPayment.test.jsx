@@ -23,6 +23,17 @@ vi.mock('@/payments/orderPayments',()=>({validOrderId:value=>/^[0-9a-f]{8}-[0-9a
 
 afterEach(()=>{cleanup();sessionStorage.clear();state.request.mockReset();state.user={role:'admin',id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'};});
 
+test('a paid walk-in sale shows the official Payper print link without claiming mail delivery',async()=>{
+  state.request.mockResolvedValue({paymentId:'11111111-1111-4111-8111-111111111111',amountMinor:300,
+    status:'succeeded',paid:true,receiptNumber:'RCP-123',
+    accounting:{state:'succeeded',documentNumber:'200123',
+      documentUrl:'https://app.payper.co.il/public/invoice_show/3650001?ak=opaque'}});
+  render(<PosPayment/>);
+  const link=await screen.findByRole('link',{name:'פתח והדפס חשבונית מס/קבלה רשמית'});
+  expect(link).toHaveAttribute('href','https://app.payper.co.il/public/invoice_show/3650001?ak=opaque');
+  expect(screen.queryByText(/נשלח.*דוא״ל/)).not.toBeInTheDocument();
+});
+
 test('a saved pending provider session cannot be reopened from the POS screen',async()=>{
   state.request.mockResolvedValue({paymentId:'11111111-1111-4111-8111-111111111111',amountMinor:300,
     status:'pending_provider',paid:false,canVerify:true});
