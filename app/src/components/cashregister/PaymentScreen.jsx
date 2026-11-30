@@ -296,11 +296,12 @@ export default function PaymentScreen({
     <DialogContent dir="rtl" aria-describedby="cash-receipt-help" className="max-h-[90vh] overflow-y-auto bg-slate-900 text-white">
         <DialogTitle>אישור קבלת מזומן</DialogTitle>
         <p id="cash-receipt-help">סכום: {total.toFixed(2)} ₪ · {walkinCashEnabled
-          ? 'בחרו לקוח כללי או הזינו פרטי לקוח מזוהה/עסקי למסמך Payper.'
+          ? 'אפשר לגבות ללקוח כללי ללא פרטי קונה, או להזין פרטים ללקוח מזוהה/עסקי למסמך Payper.'
           : 'פרטי לקוח מזוהה/עסקי נדרשים למסמך Payper.'}</p>
         <Field label="מזומן שהתקבל (₪)"><input className={inputCls} type="number" min={total} step="0.01" value={cashReceived} onChange={e => setCashReceived(e.target.value)} /></Field>
         {Number(cashReceived) >= total && <p>עודף: {((Math.round(Number(cashReceived) * 100) - Math.round(total * 100)) / 100).toFixed(2)} ₪</p>}
-        {walkinCashEnabled && <Button variant="outline" onClick={submitWalkinCash}
+        {walkinCashEnabled && <Button onClick={submitWalkinCash}
+          className="w-full bg-emerald-600 text-white hover:bg-emerald-500"
           disabled={manualSaleSaving || !Number.isFinite(Number(cashReceived)) ||
             Math.round(Number(cashReceived) * 100) < Math.round(total * 100)}>
           קבל מזומן — לקוח כללי
