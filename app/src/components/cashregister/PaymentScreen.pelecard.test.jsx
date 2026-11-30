@@ -43,6 +43,18 @@ describe("PaymentScreen payment-method separation", () => {
     expect(screen.getByText(/ממתין לאישור פרטי ההמחאה על ידי הספק/)).toBeInTheDocument();
     expect(props.onConfirm).not.toHaveBeenCalled();
   });
+  test('shows the catalog site and explains a cash site mismatch before payment', () => {
+    renderPayment({
+      total: 1,
+      accountingSite: 'עכו',
+      catalogSite: 'פודטראק',
+      cartItems: [{ id: 'foodtruck-product', kind: 'product', name: 'אייס קפה קטן', site: 'פודטראק', qty: 1 }],
+      noncardEnabled: { cash: false, check: false },
+    });
+    expect(screen.getByText(/אייס קפה קטן.*פודטראק.*1/s)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /מזומן.*פודטראק.*עכו/s })).toBeDisabled();
+    expect(screen.getByText('1₪')).toBeInTheDocument();
+  });
   test("records received cash with billing for the required Invoice-Receipt", () => {
     const props = renderPayment();
     fireEvent.click(screen.getByRole("button", { name: /מזומן/ }));

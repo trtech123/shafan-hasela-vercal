@@ -77,6 +77,7 @@ export default function PaymentScreen({
   manualMethodsEnabled = true,
   noncardEnabled = { cash: false, check: false },
   accountingSite = '',
+  catalogSite = '',
   onAccountingSiteChange = () => {},
 }) {
   // null = method grid; CHECK_METHOD = single-check form; SPLIT_METHOD = split builder.
@@ -426,7 +427,7 @@ export default function PaymentScreen({
           <p className="text-slate-400 text-sm mb-1">סכום לתשלום</p>
           <p className="text-6xl font-bold text-emerald-300">{total.toLocaleString()}₪</p>
           <ul className="mt-3 text-sm text-slate-300 text-right" aria-label="פריטים לתשלום">
-            {cartItems.map((item, index) => <li key={`${item.id}-${index}`}>{item.name} × {item.qty}</li>)}
+            {cartItems.map((item, index) => <li key={`${item.id}-${index}`}>{item.name}{item.kind === 'product' && ` — אתר: ${item.site || 'לא משויך'}`} × {item.qty}</li>)}
           </ul>
         </div>
 
@@ -492,7 +493,13 @@ export default function PaymentScreen({
                   <p className="text-white/60 text-sm">{!manualMethodsEnabled ? 'אמצעי תשלום זה אינו זמין לתפקיד זה' : isUnverifiedTender(method.key)
                     ? 'לא פעיל: נדרש אימות תקבול ומסמך Payper' : disabled ? method.key === CHECK_METHOD
                     ? 'תשלום בצ׳ק עדיין לא פעיל: ממתין לאישור פרטי ההמחאה על ידי הספק'
-                    : 'אמצעי תשלום זה עדיין לא פעיל בקופה' : method.hint}</p>
+                    : catalogSite && accountingSite && catalogSite !== accountingSite
+                      ? `מוצרי הסל משויכים ל${catalogSite}, אך אתר המכירה שנבחר הוא ${accountingSite}. בחרו אתר תואם או החליפו מוצר.`
+                      : catalogSite && !accountingSite
+                        ? 'בחרו אתר מכירה תואם למוצרי הסל כדי להפעיל גביית מזומן'
+                        : catalogSite && accountingSite === catalogSite
+                          ? 'גביית מזומן אינה זמינה כעת בשרת. פנו למנהל לפני אישור תשלום.'
+                      : 'אמצעי תשלום זה עדיין לא פעיל בקופה' : method.hint}</p>
                 </div>
                 <div className="mr-auto text-white/40 text-2xl">←</div>
               </button>
