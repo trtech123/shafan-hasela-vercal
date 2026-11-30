@@ -89,7 +89,8 @@ export default function CashRegister() {
       .then(({ data, error }) => {
         if (active && !error) {
           const identifiedCash = data?.collectionEnabled?.cash === true;
-          const walkinCash = import.meta.env.VITE_POS_WALKIN_CASH_ENABLED === 'true' &&
+          const walkinCash = import.meta.env.VITE_POS_WALKIN_CUSTOMER_LINK_VERIFIED === 'true' &&
+            import.meta.env.VITE_POS_WALKIN_CASH_ENABLED === 'true' &&
             data?.walkinCashEnabled === true;
           setWalkinCashEnabled(walkinCash);
           setNoncardEnabled({ cash: identifiedCash || walkinCash,
@@ -412,7 +413,8 @@ export default function CashRegister() {
         physicalTerminalEnabled={Boolean(standalonePhysicalGate && physicalFlag && physicalReady &&
           canPayPhysical && canHostedCart && !linkedOrder?.id && !physicalBusy)}
         pelecardEnabled={canPayOrder && (Boolean(linkedOrder?.id)||canHostedCart)}
-        walkinEnabled={import.meta.env.VITE_POS_WALKIN_ENABLED === 'true' &&
+        walkinEnabled={import.meta.env.VITE_POS_WALKIN_CUSTOMER_LINK_VERIFIED === 'true' &&
+          import.meta.env.VITE_POS_WALKIN_ENABLED === 'true' &&
           canPayOrder && canHostedCart && !linkedOrder?.id}
         pelecardHint={linkedOrder?.id?'מעבר לתשלום ההזמנה השמורה; הסכום לפי ההזמנה':
           canHostedCart?`מתחם ${standaloneSite}; מחירי הקטלוג והסכום יאומתו בשרת לפני מעבר לפלאקארד`:

@@ -14,14 +14,29 @@ vi.mock('@/api/supabaseClient', () => ({ supabase: { functions: { invoke: failur
 vi.mock('@/components/cashregister/ActivityGrid', () => ({ default: () => null }));
 vi.mock('@/components/cashregister/ProductGrid', () => ({ default: ({ products, onAdd }) => <button onClick={() => onAdd(products[0])}>add product</button> }));
 vi.mock('@/components/cashregister/Cart', () => ({ default: ({ onCheckout }) => <button onClick={onCheckout}>checkout</button> }));
-vi.mock('@/components/cashregister/PaymentScreen', () => ({ default: ({ onConfirm, noncardEnabled, onAccountingSiteChange }) => <><button onClick={() => onAccountingSiteChange('עכו')}>choose site</button><button data-ready={noncardEnabled.cash} disabled={!noncardEnabled.cash} onClick={() => onConfirm('מזומן', {
+vi.mock('@/components/cashregister/PaymentScreen', () => ({ default: ({ onConfirm, noncardEnabled, walkinCashEnabled, onAccountingSiteChange }) => <><button onClick={() => onAccountingSiteChange('עכו')}>choose site</button><span data-testid="walkin-cash-state">{String(walkinCashEnabled)}</span><button data-ready={noncardEnabled.cash} disabled={!noncardEnabled.cash} onClick={() => onConfirm('מזומן', {
   billing: { kind: 'organization', name: 'Club', identity: '123456789', email: 'club@example.com' },
   document_type: 'invoice-receipt', reference_document_id: null,
 })}>pay cash</button><button onClick={() => onConfirm('אשראי')}>bypass external UI</button><button onClick={() => onConfirm('unknown-credit')}>bypass unknown UI</button></> }));
 vi.mock('@/components/cashregister/ReceiptScreen', () => ({ default: () => <div>receipt shown</div> }));
 import CashRegister from './CashRegister';
 
-afterEach(() => { cleanup(); failure.toast.mockReset(); failure.insert.mockReset(); failure.invoke.mockReset(); failure.productSite = 'עכו'; });
+afterEach(() => { cleanup(); vi.unstubAllEnvs(); failure.toast.mockReset(); failure.insert.mockReset(); failure.invoke.mockReset(); failure.productSite = 'עכו'; });
+test('a pilot capability does not expose general-customer cash before Payper linkage is verified', async () => {
+  vi.stubEnv('VITE_POS_WALKIN_CASH_ENABLED', 'true');
+  vi.stubEnv('VITE_POS_WALKIN_CUSTOMER_LINK_VERIFIED', 'false');
+  failure.invoke.mockResolvedValue({ data: {
+    collectionEnabled: { cash: false, check: false }, walkinCashEnabled: true,
+  }, error: null });
+  render(<CashRegister />);
+  fireEvent.click(await screen.findByText('מוצרים'));
+  fireEvent.click(screen.getByText('add product'));
+  fireEvent.click(screen.getByText('checkout'));
+  fireEvent.click(screen.getByText('choose site'));
+  await waitFor(() => expect(failure.invoke).toHaveBeenCalledTimes(1));
+  expect(screen.getByTestId('walkin-cash-state')).toHaveTextContent('false');
+  expect(screen.getByText('pay cash')).toBeDisabled();
+});
 test('cash cannot be accepted for a product whose site mapping is pending', async () => {
   failure.productSite = 'שטח';
   failure.invoke.mockResolvedValue({ data: { collectionEnabled: { cash: true, check: false } }, error: null });
