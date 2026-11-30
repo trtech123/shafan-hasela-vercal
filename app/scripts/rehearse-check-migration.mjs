@@ -5,6 +5,8 @@ const { PGlite } = await import(process.env.PGLITE_MODULE_URL || '@electric-sql/
 import { buildNoncardPayperRequest, dispatchNoncardPayper } from '../../supabase/functions/_shared/payper/noncard.ts';
 
 const root = new URL('../../supabase/migrations/202611150001_payper_check_payments.sql', import.meta.url);
+const uncertaintyGuard = new URL('../../supabase/migrations/202611230007_standalone_noncard_uncertainty_guard.sql', import.meta.url);
+const verifiedSite = new URL('../../supabase/migrations/202611230008_standalone_pos_verified_site.sql', import.meta.url);
 const db = new PGlite();
 let phase = 'schema fixture';
 const id = n => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
@@ -22,7 +24,7 @@ try {
     SELECT set_config('app.test_role','service_role',false);
     CREATE TABLE profiles(id uuid PRIMARY KEY, role text NOT NULL);
     CREATE TABLE activities(id uuid PRIMARY KEY, name text, price_per_person numeric, status text);
-    CREATE TABLE products(id uuid PRIMARY KEY, name text, price numeric, status text);
+    CREATE TABLE products(id uuid PRIMARY KEY, name text, price numeric, status text, site text);
     CREATE TABLE orders(id uuid PRIMARY KEY, order_number text UNIQUE, client_name text,
       client_email text, organization text, status text, total_price numeric,
       payment_status text NOT NULL, archived_at timestamptz, activity_id uuid,
@@ -42,6 +44,10 @@ try {
       status text, idempotency_key text, checkout_snapshot jsonb, created_by uuid,
       created_at timestamptz DEFAULT clock_timestamp(),
       CONSTRAINT payment_transactions_provider_check CHECK (provider='pelecard'));
+    CREATE TABLE pos_pelecard_intents(payment_id uuid PRIMARY KEY, request_key uuid UNIQUE,
+      created_by uuid);
+    CREATE TABLE physical_payment_intents(payment_id uuid PRIMARY KEY, request_key uuid UNIQUE,
+      created_by uuid);
     CREATE TABLE payper_document_ledger(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       payment_id uuid UNIQUE, order_id uuid NOT NULL, sale_id uuid,
       state text, reconciliation_code text, source_facts jsonb,
@@ -69,6 +75,8 @@ try {
   `);
   phase = 'migration';
   await db.exec((await readFile(fileURLToPath(root), 'utf8')).replace(/^\uFEFF/, ''));
+  await db.exec((await readFile(fileURLToPath(uncertaintyGuard), 'utf8')).replace(/^\uFEFF/, ''));
+  await db.exec((await readFile(fileURLToPath(verifiedSite), 'utf8')).replace(/^\uFEFF/, ''));
   phase = 'payment fixtures';
   const admin = id(1), cashier = id(2), activity = id(3), order = id(4);
   await sql('INSERT INTO profiles VALUES ($1,\'admin\'),($2,\'cashier\'),($3,\'viewer\')', [admin, cashier, id(9)]);
@@ -158,6 +166,85 @@ try {
   assert.equal((await sql('SELECT state FROM payper_document_ledger WHERE payment_id=$1', [held.paymentId]))[0].state, 'source_blocked');
   assert.equal((await sql('SELECT status FROM accounting_events WHERE source_id=$1', [held.paymentId]))[0].status, 'configuration_required');
   await rejects('SELECT reserve_check_payper_dispatch($1)', [held.paymentId], 'check_payper_dispatch_fence');
+
+  phase = 'standalone unresolved-document guard';
+  const product = id(40);
+  await sql("INSERT INTO products(id,name,price,status,site) VALUES($1,'Water',1,'פעיל','עכו')", [product]);
+  const lines = [{ id: product, kind: 'product', qty: 1 }];
+  const standalone = `SELECT record_payper_noncard_sale($1,$2,'cash',$3,NULL,NULL,$4,
+    'invoice-receipt',NULL,100) AS result`;
+  const firstStandalone = (await sql(standalone, [cashier, id(41), JSON.stringify(lines), billing]))[0].result;
+  assert.equal(firstStandalone.created, true);
+  assert.equal((await sql('SELECT pos_site FROM payment_transactions WHERE id=$1', [firstStandalone.paymentId]))[0].pos_site, 'עכו');
+  assert.equal((await sql('SELECT pos_site FROM sales WHERE id=$1', [firstStandalone.saleId]))[0].pos_site, 'עכו');
+  await rejects("UPDATE payment_transactions SET pos_site='טבריה' WHERE id=$1",
+    [firstStandalone.paymentId], 'pos_site_immutable');
+  await rejects("UPDATE sales SET pos_site='טבריה' WHERE id=$1",
+    [firstStandalone.saleId], 'pos_site_immutable');
+  assert.equal((await sql('SELECT source_facts->>\'site\' AS site FROM payper_document_ledger WHERE payment_id=$1',
+    [firstStandalone.paymentId]))[0].site, 'עכו');
+  assert.equal((await sql(standalone, [cashier, id(41), JSON.stringify(lines), billing]))[0].result.created, false);
+  assert.equal((await sql(standalone, [cashier, id(42), JSON.stringify(lines), billing]))[0].result.created,
+    true, 'an explicit new checkout key is independent of the old document');
+  assert.equal((await sql('SELECT count(*)::int AS n FROM payper_noncard_payments WHERE order_id IS NULL', []))[0].n, 2);
+  const unrelatedProduct = id(44);
+  await sql("INSERT INTO products(id,name,price,status,site) VALUES($1,'Juice',1,'פעיל','עכו')",
+    [unrelatedProduct]);
+  const unrelatedLines = [{ id: unrelatedProduct, kind: 'product', qty: 1 }];
+  const unrelatedCash = (await sql(standalone, [cashier, id(45), JSON.stringify(unrelatedLines), billing]))[0].result;
+  assert.equal(unrelatedCash.created, true, 'an unrelated old document must not block a new cart');
+  await sql("UPDATE payper_document_ledger SET state='succeeded',document_number='TEST-UNRELATED' WHERE payment_id=$1",
+    [unrelatedCash.paymentId]);
+  assert.equal((await sql(standalone, [admin, id(43), JSON.stringify(lines), billing]))[0].result.created, true);
+  await sql("UPDATE payper_document_ledger SET state='succeeded',document_number='TEST-1' WHERE payment_id=$1",
+    [firstStandalone.paymentId]);
+  assert.equal((await sql(standalone, [cashier, id(42), JSON.stringify(lines), billing]))[0].result.created,
+    false, 'replaying the second checkout key returns its original sale');
+  phase = 'standalone provider site reservation';
+  const hostedInsert = `INSERT INTO payment_transactions(id,provider,operation,amount,currency,status,
+    idempotency_key,checkout_snapshot,created_by) VALUES($1,'pelecard','payment',1,'ILS',
+    'initiated',$2,$3,$4)`;
+  const hostedSnapshot = selected => JSON.stringify({ items: selected.map(catalogId =>
+    ({ id: catalogId, name: 'Frozen item', qty: 1, customPrice: 1 })) });
+  await sql(hostedInsert, [id(59), `pos-${id(59)}`, hostedSnapshot([product]), cashier]);
+  await rejects('INSERT INTO pos_pelecard_intents VALUES($1,$2,$3)',
+    [id(59), id(41), cashier], 'pos_payment_in_progress');
+  await rejects('INSERT INTO physical_payment_intents VALUES($1,$2,$3)',
+    [id(64), id(41), cashier], 'pos_payment_in_progress');
+  await sql('INSERT INTO profiles VALUES($1,\'cashier\')', [id(60)]);
+  await sql(hostedInsert, [id(50), `pos-${id(50)}`, hostedSnapshot([product]), id(60)]);
+  await sql('INSERT INTO pos_pelecard_intents VALUES($1,$2,$3)', [id(50), id(58), id(60)]);
+  assert.equal((await sql('SELECT pos_site FROM payment_transactions WHERE id=$1', [id(50)]))[0].pos_site, 'עכו');
+  await sql(`INSERT INTO sales(id,items,total,method,payment_transaction_id,created_by)
+    VALUES($1,$2,1,'פלאקארד',$3,$4)`, [id(51), JSON.stringify([{ id: product, name: 'Frozen item', qty: 1, customPrice: 1 }]), id(50), cashier]);
+  assert.equal((await sql('SELECT pos_site FROM sales WHERE id=$1', [id(51)]))[0].pos_site, 'עכו');
+  await sql(`INSERT INTO payper_document_ledger(payment_id,order_id,sale_id,state,source_facts)
+    VALUES($1,NULL,$2,'source_frozen',$3)`, [id(50), id(51), JSON.stringify({ sourceType: 'pelecard' })]);
+  assert.equal((await sql('SELECT source_facts->>\'site\' AS site FROM payper_document_ledger WHERE payment_id=$1',
+    [id(50)]))[0].site, 'עכו');
+  await rejects(`UPDATE payper_document_ledger SET source_facts=$2 WHERE payment_id=$1`,
+    [id(50), JSON.stringify({ site: 'טבריה' })], 'pos_site_mismatch');
+  await sql("INSERT INTO products(id,name,price,status,site) VALUES($1,'Other',1,'פעיל','טבריה')", [id(52)]);
+  await sql(hostedInsert, [id(62), `pos-${id(62)}`, hostedSnapshot([id(52)]), id(60)]);
+  assert.equal((await sql('SELECT pos_site FROM payment_transactions WHERE id=$1', [id(62)]))[0].pos_site,
+    'טבריה', 'an unrelated old card attempt must not block a new cart');
+  await sql('INSERT INTO profiles VALUES($1,\'cashier\')', [id(61)]);
+  await rejects(hostedInsert, [id(53), `pos-${id(53)}`, hostedSnapshot([product, id(52)]), id(61)], 'pos_site_unverified');
+  await sql("INSERT INTO products(id,name,price,status,site) VALUES($1,'Field',1,'פעיל','שטח')", [id(54)]);
+  await rejects(hostedInsert, [id(55), `pos-${id(55)}`, hostedSnapshot([id(54)]), id(61)], 'pos_site_unverified');
+  await rejects(hostedInsert, [id(56), `physical-${id(56)}`, hostedSnapshot([activity]), id(61)], 'pos_site_unverified');
+  await sql(hostedInsert, [id(57), `legacy-${id(57)}`, hostedSnapshot([activity]), cashier]);
+  assert.equal((await sql('SELECT pos_site FROM payment_transactions WHERE id=$1', [id(57)]))[0].pos_site, null);
+  await rejects(standalone, [id(60), id(58), JSON.stringify(lines), billing],
+    'pos_payment_in_progress');
+  await sql("UPDATE payment_transactions SET status='succeeded' WHERE id=$1", [id(50)]);
+  await rejects(standalone, [id(60), id(58), JSON.stringify(lines), billing],
+    'pos_payment_in_progress');
+  await sql("UPDATE payper_document_ledger SET state='succeeded',provider_trx_record_id='TEST-TRX',document_number='TEST-2' WHERE payment_id=$1", [id(50)]);
+  await rejects(standalone, [id(60), id(58), JSON.stringify(lines), billing],
+    'pos_payment_in_progress');
+  assert.equal((await sql(standalone, [id(60), id(63), JSON.stringify(lines), billing]))[0].result.created,
+    true, 'a new checkout key permits an independent sale');
   console.log('Isolated PostgreSQL rehearsal passed: migration, permissions, full balance, history, idempotency, mocked Payper issuance, existing-document hold.');
 } catch (error) {
   console.error(`Migration rehearsal failed during ${phase}:`, error.message);

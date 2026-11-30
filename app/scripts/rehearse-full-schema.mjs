@@ -13,6 +13,7 @@ import { buildNoncardPayperRequest, dispatchNoncardPayper } from
   '../../supabase/functions/_shared/payper/noncard.ts';
 import { buildCreatePayperInvoice } from '../../supabase/functions/_shared/payper/provider.ts';
 import { mapDailyJournalBatch } from '../../supabase/functions/_shared/rivhit-journal/daily.ts';
+import { buildAtomicPosSql } from '../../scripts/payments/build-standalone-pos-atomic.mjs';
 
 const directory = fileURLToPath(new URL('../../supabase/migrations/', import.meta.url));
 const optional = process.argv.slice(2).filter(arg => arg.endsWith('.sql')).map(arg => resolve(arg));
@@ -46,13 +47,86 @@ try {
     basename(filename) === '202611150004_physical_hosted_emv.sql');
   const directIncluded = migrations.some(filename =>
     basename(filename) === '202611160006_direct_j4_first_response.sql');
+  const atomicPos = process.env.REHEARSE_ATOMIC_POS === '1';
+  const posNames = ['202611230007_standalone_noncard_uncertainty_guard.sql',
+    '202611230008_standalone_pos_verified_site.sql'];
   for (const filename of migrations) {
     current = basename(filename);
+    if (atomicPos && posNames.includes(current)) continue;
     if (current === '202611230001_verified_sale_source_only.sql') {
       // Mirror the browser/server grants observed in Production before the patch.
       await db.exec('GRANT INSERT ON public.sales TO authenticated, service_role');
     }
     await db.exec((await readFile(filename, 'utf8')).replace(/^\uFEFF/, ''));
+  }
+  if (atomicPos) {
+    current = 'atomic POS 007/008 rollback rehearsal on current full schema';
+    const interruptedSql = await readFile(new URL(
+      '../../scripts/payments/standalone-pos-interrupted-poststate.sql', import.meta.url), 'utf8');
+    const interruptedRow = (await db.query(interruptedSql)).rows[0];
+    assert.equal(interruptedRow.migration_007_function_absent, true);
+    assert.equal(interruptedRow.migration_008_function_absent, true);
+    assert.equal(interruptedRow.pos_site_columns_absent, true);
+    assert.equal(interruptedRow.migration_triggers_absent, true);
+    const atomicBundle = await buildAtomicPosSql({ includeProductionGates:false });
+    assert.equal((atomicBundle.match(/^BEGIN;\s*$/gm) ?? []).length,1);
+    assert.equal((atomicBundle.match(/^COMMIT;\s*$/gm) ?? []).length,1);
+    const failingBundle = atomicBundle.replace(/\nCOMMIT;\s*$/,
+      () => "\nDO $$ BEGIN RAISE EXCEPTION 'forced_atomic_rollback'; END $$;\nCOMMIT;");
+    let forcedRollback = false;
+    try {
+      await db.exec(failingBundle);
+    } catch (error) {
+      forcedRollback = /forced_atomic_rollback/.test(error.message);
+      await db.exec('ROLLBACK');
+      if (!forcedRollback) {
+        console.error('Atomic SQL around error:',failingBundle.slice(
+          Number(error.position || 0)-180,Number(error.position || 0)+120));
+        throw error;
+      }
+    }
+    assert.equal(forcedRollback, true, 'the injected failure must abort before commit');
+    const absent = (await db.query(`SELECT
+      to_regprocedure('public.guard_standalone_checkout_request()') IS NULL AS guard_absent,
+      to_regprocedure('public.verified_standalone_product_site(jsonb)') IS NULL AS site_absent,
+      NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public'
+        AND table_name='payment_transactions' AND column_name='pos_site') AS column_absent,
+      to_regprocedure('public.guard_physical_collection_role()') IS NOT NULL AS instructor_preserved,
+      to_regprocedure('public.freeze_pos_catalog_site_resolution()') IS NOT NULL AS rivhit_preserved`)).rows[0];
+    assert.deepEqual(absent, {guard_absent:true,site_absent:true,column_absent:true,
+      instructor_preserved:true,rivhit_preserved:true});
+    await db.exec(atomicBundle);
+    await db.exec(await readFile(new URL('../../scripts/payments/standalone-pos-postcheck.sql',
+      import.meta.url), 'utf8'));
+    const rollbackFile = new URL('../../supabase/rollbacks/202611230007_008_standalone_pos_before_first_sale.sql',
+      import.meta.url);
+    const rollbackSql = await readFile(rollbackFile, 'utf8');
+    const rollbackProduct = '00000000-0000-4000-8000-000000000281';
+    const rollbackPayment = '00000000-0000-4000-8000-000000000282';
+    await db.exec('BEGIN');
+    await db.query(`INSERT INTO public.products(id,name,price,site,status)
+      VALUES ($1,'Synthetic rollback product',10,'עכו','פעיל')`,[rollbackProduct]);
+    await db.query(`INSERT INTO public.payment_transactions
+      (id,provider,operation,amount,currency,status,idempotency_key,checkout_snapshot)
+      VALUES ($1,'manual_cash','payment',10,'ILS','initiated',$2,$3::jsonb)`,
+    [rollbackPayment,'noncard-00000000-0000-4000-8000-000000000283',
+      JSON.stringify({schema_version:1,items:[{id:rollbackProduct,name:'Synthetic rollback product',
+        qty:1,customPrice:10}],site:'עכו'})]);
+    assert.equal((await db.query('SELECT pos_site FROM public.payment_transactions WHERE id=$1',
+      [rollbackPayment])).rows[0].pos_site,'עכו');
+    let refusedDataLoss = false;
+    const guardBlock = rollbackSql.slice(rollbackSql.indexOf('DO $rollback$'),
+      rollbackSql.indexOf('DROP TRIGGER'));
+    try { await db.exec(guardBlock); }
+    catch (error) {
+      refusedDataLoss = /site-frozen payment or sale exists/.test(error.message);
+      await db.exec('ROLLBACK');
+    }
+    assert.equal(refusedDataLoss,true,'schema inverse must preserve post-release payment data');
+    await db.exec(rollbackSql);
+    assert.equal((await db.query(`SELECT to_regprocedure(
+      'public.guard_standalone_checkout_request()') IS NULL AS absent`)).rows[0].absent,true);
+    await db.exec(atomicBundle);
   }
   current = 'Anat reference and disabled daily journal gates';
   assert.equal((await db.query(`SELECT count(*)::int AS groups
@@ -847,6 +921,82 @@ try {
     assert.deepEqual(privileges, { user_can_reserve: false, anon_can_stage: false },
       'only the service role may use journal transitions');
   }
+  current = 'standalone cash site and uncertainty on full schema';
+  const siteProduct = '00000000-0000-4000-8000-000000000096';
+  const siteRequest = '00000000-0000-4000-8000-000000000097';
+  await db.query("INSERT INTO public.products(id,name,price,site) VALUES($1,'Test product',1,'עכו')",
+    [siteProduct]);
+  const siteCart = JSON.stringify([{ kind: 'product', id: siteProduct, qty: 1 }]);
+  const siteBilling = JSON.stringify({ kind: 'person', name: 'Test Customer',
+    identity: '123456782', email: 'test@example.invalid' });
+  const collectSite = `SELECT public.record_payper_noncard_sale($1,$2,'cash',$3,NULL,NULL,
+    $4,'invoice-receipt',NULL,100) AS result`;
+  const siteSale = (await db.query(collectSite, [cashier, siteRequest, siteCart, siteBilling])).rows[0].result;
+  assert.equal(siteSale.created, true);
+  assert.deepEqual((await db.query(`SELECT p.pos_site AS payment_site,s.pos_site AS sale_site,
+    l.source_facts->>'site' AS document_site
+    FROM public.payment_transactions p JOIN public.sales s ON s.id=p.sale_id
+    JOIN public.payper_document_ledger l ON l.payment_id=p.id WHERE p.id=$1`,
+  [siteSale.paymentId])).rows[0], { payment_site: 'עכו', sale_site: 'עכו', document_site: 'עכו' });
+  assert.equal((await db.query(collectSite, [cashier, siteRequest, siteCart, siteBilling])).rows[0].result.created,
+    false, 'the original request key returns the same sale');
+  const independentSale = (await db.query(collectSite,
+    [cashier, '00000000-0000-4000-8000-000000000098', siteCart,
+      siteBilling])).rows[0].result;
+  assert.equal(independentSale.created, true,
+    'a separate checkout key must not inherit an old document hold');
+  current = 'hosted checkout must scope unresolved attempts to the same cart';
+  const independentCashier = '00000000-0000-4000-8000-000000000103';
+  const otherSiteProduct = '00000000-0000-4000-8000-000000000100';
+  await db.query('INSERT INTO auth.users(id,email) VALUES($1,$2)',
+    [independentCashier, 'independent@example.invalid']);
+  await db.query("UPDATE public.profiles SET role='cashier' WHERE id=$1", [independentCashier]);
+  await db.query("INSERT INTO public.products(id,name,price,site) VALUES($1,'Other test product',1,'עכו')",
+    [otherSiteProduct]);
+  const reserveHosted = `SELECT public.reserve_pos_pelecard($1,$2,$3,NULL,$4) AS result`;
+  const frozenBilling = JSON.stringify({ kind: 'person', name: 'Test Customer',
+    identity: '123456782', email: 'test@example.invalid' });
+  const firstHostedCart = JSON.stringify([{ id: siteProduct, kind: 'product', qty: 1 }]);
+  const otherHostedCart = JSON.stringify([{ id: otherSiteProduct, kind: 'product', qty: 1 }]);
+  const firstHostedKey = '00000000-0000-4000-8000-000000000101';
+  const firstHosted = (await db.query(reserveHosted,
+    [independentCashier, firstHostedKey, firstHostedCart, frozenBilling])).rows[0].result;
+  assert.equal(firstHosted.created, true);
+  assert.equal((await db.query(reserveHosted,
+    [independentCashier, firstHostedKey, firstHostedCart, frozenBilling])).rows[0].result.created,
+    false, 'the original request key must recover only its original attempt');
+  const secondHosted = (await db.query(reserveHosted,
+    [independentCashier, '00000000-0000-4000-8000-000000000102', otherHostedCart,
+      frozenBilling])).rows[0].result;
+  assert.equal(secondHosted.created, true, 'an unrelated cart must not inherit the first hold');
+  let sameCheckoutBlocked = false;
+  try {
+    await db.query(collectSite, [independentCashier, firstHostedKey, firstHostedCart,
+      frozenBilling]);
+  } catch (error) { sameCheckoutBlocked = /pos_payment_in_progress/.test(error.message); }
+  assert.equal(sameCheckoutBlocked, true,
+    'switching to cash with the same checkout key cannot bypass an unresolved card attempt');
+  current = 'read-only standalone Production preflight query compatibility';
+  await db.exec(await readFile(new URL('../../scripts/payments/standalone-pos-site-preflight.sql',
+    import.meta.url), 'utf8'));
+  await db.exec(await readFile(new URL('../../scripts/payments/standalone-pos-unresolved-details.sql',
+    import.meta.url), 'utf8'));
+  current = 'standalone site privilege and trigger gates';
+  const siteSecurity = (await db.query(`SELECT
+    has_function_privilege('anon',
+      'public.verified_standalone_product_site(jsonb)','EXECUTE') AS anon_site_execute,
+    has_function_privilege('authenticated',
+      'public.verified_standalone_product_site(jsonb)','EXECUTE') AS staff_site_execute,
+    has_function_privilege('authenticated',
+      'public.freeze_standalone_payment_site()','EXECUTE') AS staff_freeze_execute,
+    (SELECT count(*)::int FROM pg_trigger WHERE tgname IN
+      ('guard_standalone_checkout_noncard','guard_standalone_checkout_hosted',
+       'guard_standalone_checkout_physical','freeze_standalone_payment_site',
+       'copy_standalone_sale_site','copy_standalone_payper_site',
+       'zz_protect_standalone_payment_site','zz_protect_standalone_sale_site')
+       AND tgenabled='O') AS enabled_triggers`)).rows[0];
+  assert.deepEqual(siteSecurity, { anon_site_execute: false, staff_site_execute: false,
+    staff_freeze_execute: false, enabled_triggers: 8 });
   current = 'monthly financial report authorization and completed-payment totals';
   await db.query("SELECT set_config('app.test_uid',$1,false)", [cashier]);
   await db.query("UPDATE public.profiles SET role='cashier' WHERE id=$1", [cashier]);
@@ -1053,7 +1203,10 @@ try {
   try {
     const walkinKey = '00000000-0000-4000-8000-000000007777';
     const walkinCardKey = '00000000-0000-4000-8000-000000007778';
-    const lines = JSON.stringify([{kind:'service',id:activity,qty:1}]);
+    const walkinProduct = '00000000-0000-4000-8000-000000007776';
+    await db.query(`INSERT INTO public.products(id,name,price,site)
+      VALUES($1,'Walk-in test product',1000,'עכו')`,[walkinProduct]);
+    const lines = JSON.stringify([{kind:'product',id:walkinProduct,qty:1}]);
     const customersBefore=(await db.query('SELECT count(*)::int AS count FROM public.customers')).rows[0].count;
     await db.exec('SAVEPOINT walkin_disabled');
     let disabled = false;

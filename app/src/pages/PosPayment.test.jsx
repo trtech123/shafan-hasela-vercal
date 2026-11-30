@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import {cleanup, render, screen} from '@testing-library/react';
+import {cleanup, fireEvent, render, screen} from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import {afterEach, expect, test, vi} from 'vitest';
 import PosPayment from './PosPayment';
@@ -7,7 +7,7 @@ import PosPayment from './PosPayment';
 const state=vi.hoisted(()=>({user:{role:'admin',id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'},request:vi.fn()}));
 vi.mock('@/lib/AuthContext',()=>({useAuth:()=>({user:state.user})}));
 vi.mock('react-router-dom',()=>({
-  Link:({children})=><span>{children}</span>,
+  Link:({children,onClick})=><a href="#" onClick={onClick}>{children}</a>,
   useLocation:()=>({search:'',state:null}),
 }));
 vi.mock('@/api/supabaseClient',()=>({supabase:{}}));
@@ -56,4 +56,20 @@ test('saved checkout is looked up after the authenticated profile finishes loadi
   result.rerender(<PosPayment/>);
   await screen.findByText('ממתין לתוצאת פלאקארד');
   expect(state.request).toHaveBeenCalledWith(expect.anything(),{action:'status',requestKey:key});
+});
+
+test('approval preserves the checkout identity until an explicit new sale',async()=>{
+  const actor=state.user.id;
+  const key='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const shared=`shafan.standaloneCheckout.v1.${actor}`;
+  sessionStorage.setItem(shared,JSON.stringify({actorId:actor,requestKey:key,cart:'{}'}));
+  sessionStorage.setItem(`pelecard.posPending.v1.${actor}`,
+    JSON.stringify({actorId:actor,requestKey:key}));
+  state.request.mockResolvedValue({paymentId:'11111111-1111-4111-8111-111111111111',
+    amountMinor:300,status:'succeeded',paid:true,receiptNumber:'RCP-LOCAL'});
+  render(<PosPayment/>);
+  const next=await screen.findByText('מכירה חדשה');
+  expect(sessionStorage.getItem(shared)).toContain(key);
+  fireEvent.click(next);
+  expect(sessionStorage.getItem(shared)).toBeNull();
 });

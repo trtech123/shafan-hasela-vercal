@@ -4,6 +4,7 @@ import {useAuth} from '@/lib/AuthContext';
 import {supabase} from '@/api/supabaseClient';
 import {Button} from '@/components/ui/button';
 import {requestPosPayment,redirectPosPayment,posCheckoutRequestKey,posPendingKey,posPendingKeyForActor} from '@/payments/posPayments';
+import { clearStandaloneCheckoutPointer } from '@/payments/standaloneCheckout';
 import {validOrderId} from '@/payments/orderPayments';
 
 const labels={initiated:'הסל נשמר וממתין למעבר לדף התשלום',pending_provider:'ממתין לתוצאת פלאקארד',failed:'הבקשה בוטלה לפני מעבר לתשלום',timed_out:'תוצאת התשלום אינה ודאית',succeeded:'התשלום אומת והמכירה נשמרה'};
@@ -34,8 +35,9 @@ export default function PosPayment(){
     return posCheckoutRequestKey(null,cart,sessionStorage.getItem(posPendingKey));
   },[user?.id,pendingKey,location.state?.checkoutId,cart]);
   const allowed=['admin','cashier','קופאי'].includes(user?.role)&&validOrderId(user?.id);
+  // Keep the checkout pointer after approval, including while Payper is still
+  // unresolved. Only an explicit new-sale action starts a new checkout key.
   const documentUrl=officialPayperUrl(view?.accounting?.documentUrl);
-  useEffect(()=>{if(view?.paid)sessionStorage.removeItem(pendingKey);},[view?.paid]);
 
   useEffect(()=>{
     if(!allowed||!requestKey)return;
@@ -63,7 +65,10 @@ export default function PosPayment(){
       if(action==='initialize'||action==='cancel')body={action,requestKey};
       else body={action,paymentId:view.paymentId};
       const result=await requestPosPayment(supabase,body);setView(result);
-      if(action==='cancel'||result.paid)sessionStorage.removeItem(pendingKey);
+      if(action==='cancel'){
+        sessionStorage.removeItem(pendingKey);
+        clearStandaloneCheckoutPointer(sessionStorage,user?.id,requestKey);
+      }
       if(action==='initialize'&&result.canResume&&result.redirectUrl&&
         Number.isFinite(result.hostedDeadlineMs)&&result.hostedDeadlineMs>performance.now())
         redirectPosPayment(result.redirectUrl);
@@ -75,7 +80,12 @@ export default function PosPayment(){
 
   if(!allowed)return <main dir="rtl" className="p-8">התשלום זמין למנהל ולקופאי בלבד.</main>;
   return <main dir="rtl" className="max-w-xl mx-auto p-6 space-y-5 text-slate-900">
-    <Link to="/cashregister" className="text-primary underline">חזרה לקופה</Link>
+    <Link to="/cashregister" className="text-primary underline" onClick={() => {
+      if (view?.paid) {
+        sessionStorage.removeItem(pendingKey);
+        clearStandaloneCheckoutPointer(sessionStorage,user?.id,requestKey);
+      }
+    }}>{view?.paid ? 'מכירה חדשה' : 'חזרה לקופה'}</Link>
     <h1 className="text-2xl font-bold">פלאקארד — מכירת קופה</h1>
     <p className="text-sm text-slate-600">הסכום המחייב נקבע בשרת לפי מחירי הקטלוג וההנחה המאושרת. התשלום יתבצע בדף המאובטח של פלאקארד בלבד.</p>
     {error&&<p role="alert" className="rounded-xl bg-amber-50 p-3 text-amber-900">{error}</p>}
