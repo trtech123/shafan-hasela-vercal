@@ -22,3 +22,11 @@ test('standalone cart can continue without selecting a customer or order', () =>
   expect(onCheckout).toHaveBeenCalledTimes(1);
   expect(onLinkOrder).not.toHaveBeenCalled();
 });
+
+test('cart retains the catalog site next to a duplicated product name', () => {
+  render(<Cart items={[{ id: 'foodtruck-product', kind: 'product', name: 'אייס קפה קטן', site: 'פודטראק', qty: 1, customPrice: 1 }]}
+    subtotal={1} discount={null} discountAmount={0} discountValid total={1}
+    linkedOrder={null} onLinkOrder={vi.fn()} onSetDiscount={vi.fn()}
+    onUpdateQty={vi.fn()} onUpdatePrice={vi.fn()} onRemove={vi.fn()} onCheckout={vi.fn()} />);
+  expect(screen.getByText('אתר: פודטראק')).toBeInTheDocument();
+});
