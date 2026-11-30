@@ -390,6 +390,7 @@ export default function CashRegister() {
         total={total}
         cartItems={cartItems}
         accountingSite={accountingSite}
+        catalogSite={standaloneSite}
         onAccountingSiteChange={setAccountingSite}
         onConfirm={handlePaymentConfirm}
         manualSaleSaving={manualSaleSaving}

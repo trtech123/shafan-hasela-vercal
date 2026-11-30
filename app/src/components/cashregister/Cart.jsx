@@ -39,6 +39,7 @@ export default function Cart({
                 <Trash2 className="w-4 h-4" />
               </button>
             </div>
+            {item.kind === 'product' && <p className="text-xs text-slate-300">אתר: {item.site || 'לא משויך'}</p>}
 
             <div className="flex items-center gap-2">
               <span className="text-xs text-slate-400">{item.kind==='product'?'מחיר יחידה:':'מחיר/אדם:'}</span>
