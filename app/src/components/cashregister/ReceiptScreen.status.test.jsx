@@ -28,6 +28,33 @@ test('an unresolved Payper document is clearly pending and has no official print
   expect(screen.queryByRole('link', { name: /פתח והדפס מסמך רשמי/ })).not.toBeInTheDocument();
 });
 
+test('a provider success without a usable official link is not presented as a deliverable document', () => {
+  render(<ReceiptScreen receipt={{ ...base, method: 'מזומן', accounting: {
+    state: 'succeeded', documentNumber: '200007', documentUrl: 'https://example.invalid/invoice/200007' } }}
+    onNewSale={() => {}} />);
+  expect(screen.getByRole('heading', { name: /המסמך ממתין לאימות/ })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: /פתח והדפס מסמך רשמי/ })).not.toBeInTheDocument();
+});
+
+test('a zero document number is not displayed as an issued Payper document', () => {
+  render(<ReceiptScreen receipt={{ ...base, method: 'מזומן', accounting: {
+    state: 'succeeded', documentNumber: '0',
+    documentUrl: 'https://app.payper.co.il/public/invoice_show/12345?ak=opaque' } }}
+    onNewSale={() => {}} />);
+  expect(screen.queryByRole('link', { name: /פתח והדפס מסמך רשמי/ })).not.toBeInTheDocument();
+});
+
+test('an official Payper document is identified by number and offers a print link without claiming email delivery', () => {
+  render(<ReceiptScreen receipt={{ ...base, method: 'מזומן', accounting: {
+    state: 'succeeded', documentNumber: '200007',
+    documentUrl: 'https://app.payper.co.il/public/invoice_show/12345?ak=opaque',
+    delivery: 'not_requested' } }} onNewSale={() => {}} />);
+  expect(screen.getByText(/מסמך Payper רשמי 200007 הופק/)).toBeInTheDocument();
+  expect(screen.getByText(/לא התבקשה שליחה בדוא״ל/)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: /פתח והדפס מסמך רשמי/ }))
+    .toHaveAttribute('href', 'https://app.payper.co.il/public/invoice_show/12345?ak=opaque');
+});
+
 test('sale confirmation and printed copy use the business display name', () => {
   const write = vi.fn();
   const print = vi.fn();

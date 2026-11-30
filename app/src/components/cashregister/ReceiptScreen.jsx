@@ -1,14 +1,12 @@
 import { useRef } from "react";
-import { CheckCircle, Clock3, Printer, Mail, RotateCcw } from "lucide-react";
+import { CheckCircle, Clock3, Printer, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import moment from "moment";
 import { BRAND } from "@/lib/orderDocText";
 
 export default function ReceiptScreen({ receipt, onNewSale }) {
   const receiptRef = useRef(null);
   const deferred = receipt.method === 'חשבונית';
-  const documentPending = receipt.accounting && receipt.accounting.state !== 'succeeded';
   const officialUrl = (() => {
     try {
       const url = new URL(receipt.accounting?.documentUrl);
@@ -17,6 +15,9 @@ export default function ReceiptScreen({ receipt, onNewSale }) {
         && !url.username && !url.password && !url.port && !url.hash ? url.href : null;
     } catch { return null; }
   })();
+  const documentReady = receipt.accounting?.state === 'succeeded' &&
+    /^[1-9][0-9]*(?:-[0-9]+)?$/.test(String(receipt.accounting.documentNumber ?? '')) && officialUrl;
+  const documentPending = receipt.accounting && !documentReady;
 
   const handlePrint = () => {
     const content = receiptRef.current.innerHTML;
@@ -151,7 +152,7 @@ export default function ReceiptScreen({ receipt, onNewSale }) {
             <Printer className="w-4 h-4" /> הדפס אישור מכירה פנימי
           </Button>
 
-          {receipt.accounting && (receipt.accounting.state === 'succeeded' && officialUrl
+          {receipt.accounting && (documentReady
             ? <div role="status" className="rounded border border-emerald-500 p-3 text-sm">
               מסמך Payper רשמי {receipt.accounting.documentNumber} הופק.{' '}
               {receipt.accounting.delivery === 'not_requested'
@@ -160,19 +161,6 @@ export default function ReceiptScreen({ receipt, onNewSale }) {
               <a className="block underline" href={officialUrl} target="_blank" rel="noopener noreferrer">פתח והדפס מסמך רשמי</a>
             </div>
             : <p role="status" className="rounded border border-amber-500 p-3 text-sm">התשלום נשמר. המסמך החשבונאי ממתין להפקה או לבדיקה בבקרת הנהלת חשבונות.</p>)}
-
-          {/* Email sending is out of scope for the MVP — disabled with a Hebrew "in progress" tooltip. */}
-          <div className="flex gap-2" title="אימייל לא זמין כרגע — בבנייה">
-            <Input
-              placeholder="שלח לאימייל..."
-              type="email"
-              disabled
-              className="bg-slate-800 border-slate-600 text-white placeholder:text-slate-500 disabled:opacity-50"
-            />
-            <Button disabled className="gap-2 bg-blue-600 hover:bg-blue-500 flex-shrink-0 disabled:opacity-50">
-              <Mail className="w-4 h-4" /> שלח
-            </Button>
-          </div>
 
           <Button onClick={onNewSale} className="w-full h-12 text-lg font-bold bg-primary hover:bg-primary/90 gap-2 rounded-xl">
             <RotateCcw className="w-5 h-5" /> מכירה חדשה

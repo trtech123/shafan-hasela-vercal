@@ -33,6 +33,7 @@ describe("PaymentScreen payment-method separation", () => {
     const enabled = renderPayment({ pelecardEnabled: true, walkinEnabled: true });
     fireEvent.click(screen.getByRole("button", { name: /פלאקארד/s }));
     fireEvent.click(screen.getByTestId('cashier-pay'));
+    expect(screen.getByText('לקוח מזוהה או עסקי')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'מכירה מזדמנת ללא פרטי לקוח' }));
     expect(enabled.onPelecard).toHaveBeenCalledExactlyOnceWith({ kind: 'walkin' });
   });
@@ -75,6 +76,7 @@ describe("PaymentScreen payment-method separation", () => {
     const props = renderPayment({ walkinCashEnabled: true });
     fireEvent.click(screen.getByRole("button", { name: /מזומן/ }));
     fireEvent.click(screen.getByTestId('cashier-pay'));
+    expect(screen.getByText(/בחרו לקוח כללי או הזינו פרטי לקוח מזוהה\/עסקי/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'קבל מזומן — לקוח כללי' }));
     expect(props.onConfirm).toHaveBeenCalledExactlyOnceWith('מזומן', {
       billing: { kind: 'walkin' }, document_type: 'invoice-receipt', reference_document_id: null });
