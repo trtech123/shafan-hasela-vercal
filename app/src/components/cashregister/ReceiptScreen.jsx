@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { CheckCircle, Printer, Mail, RotateCcw } from "lucide-react";
+import { CheckCircle, Clock3, Printer, Mail, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import moment from "moment";
@@ -8,6 +8,7 @@ import { BRAND } from "@/lib/orderDocText";
 export default function ReceiptScreen({ receipt, onNewSale }) {
   const receiptRef = useRef(null);
   const deferred = receipt.method === 'חשבונית';
+  const documentPending = receipt.accounting && receipt.accounting.state !== 'succeeded';
   const officialUrl = (() => {
     try {
       const url = new URL(receipt.accounting?.documentUrl);
@@ -40,10 +41,12 @@ export default function ReceiptScreen({ receipt, onNewSale }) {
 
         {/* Success */}
         <div className="text-center space-y-2">
-          <div className="w-20 h-20 rounded-full bg-emerald-500/20 flex items-center justify-center mx-auto">
-            <CheckCircle className="w-10 h-10 text-emerald-400" />
+          <div className={`w-20 h-20 rounded-full ${documentPending ? 'bg-amber-500/20' : 'bg-emerald-500/20'} flex items-center justify-center mx-auto`}>
+            {documentPending ? <Clock3 className="w-10 h-10 text-amber-400" />
+              : <CheckCircle className="w-10 h-10 text-emerald-400" />}
           </div>
-          <h2 className="text-2xl font-bold">{deferred ? 'המכירה נשמרה וממתינה לתשלום' : 'התשלום נרשם בקופה'}</h2>
+          <h2 className="text-2xl font-bold">{deferred ? 'המכירה נשמרה וממתינה לתשלום'
+            : documentPending ? 'התשלום נרשם; המסמך ממתין לאימות' : 'התשלום נרשם בקופה'}</h2>
           <p className="text-slate-400">אמצעי תשלום: <span className="text-white font-semibold">{receipt.method}</span></p>
         </div>
 

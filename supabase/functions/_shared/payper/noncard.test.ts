@@ -14,6 +14,20 @@ const source = () => ({
 const auth = { terminalNumber: "123", user: "user", password: "secret" };
 
 describe("non-card Payper check documents", () => {
+  it("builds a cash-only general-customer request without invented identity or mail", () => {
+    const request = buildNoncardPayperRequest({ ...source(), method: "cash", check: null,
+      billing: { kind: "walkin" }, customerSystemId: 244923 }, auth);
+    expect(request.trxRecordId).toBe("");
+    expect(request.PayperParameters.DataPayper).toMatchObject({ customer_name: "לקוחות מזדמנים",
+      document_subject: "RCP-2000", receipt_lines: [
+        { payment_type: "Cash", date: "15-11-2026", amount: "11800" }] });
+    expect(request.PayperParameters.DataPayper).not.toHaveProperty("customer_unique_id");
+    expect(request.PayperParameters.DataPayper).not.toHaveProperty("customer_mail");
+    expect(request.PayperParameters.DataPayper).not.toHaveProperty("send_by_mail");
+    expect(() => buildNoncardPayperRequest({ ...source(), method: "cash", check: null,
+      billing: { kind: "walkin" }, customerSystemId: 1 }, auth))
+      .toThrow("payper_walkin_source_invalid");
+  });
   it("restricts live test collection to the selected cashier when configured", () => {
     const actor = "11111111-1111-4111-8111-111111111111";
     const flags = new Map([["PAYPER_NONCARD_COLLECTION_ENABLED", "true"],

@@ -1,10 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { walkinCashAllowed } from "./walkin-capability.ts";
+import { walkinCashAllowed, walkinCashRoute } from "./walkin-capability.ts";
 
 const actor = "11111111-1111-4111-8111-111111111111";
 const ready: Record<string, string> = {
   PAYPER_WALKIN_ENABLED: "true",
   PAYPER_WALKIN_CASH_ENABLED: "true",
+  PAYPER_WALKIN_CASH_DIRECT_ENABLED: "true",
   PAYPER_DIRECT_API_KEY: "key",
   PAYPER_DIRECT_API_USER: "api-user",
 };
@@ -21,10 +22,20 @@ describe("walk-in cash server gate", () => {
     "PAYPER_WALKIN_ENABLED", "PAYPER_WALKIN_CASH_ENABLED",
     "PAYPER_DIRECT_API_KEY",
     "PAYPER_DIRECT_API_USER",
+    "PAYPER_WALKIN_CASH_DIRECT_ENABLED",
   ])("refuses cash before a sale when %s is missing", name => {
     const config = { ...ready };
     delete config[name];
     expect(enabled(config)).toBe(false);
+  });
+  test("allows only one expressly selected document route", () => {
+    const wrapper = { ...ready, PAYPER_WALKIN_CASH_DIRECT_ENABLED: "false",
+      PAYPER_WALKIN_CASH_WRAPPER_ENABLED: "true", PAYPER_DIRECT_API_KEY: "",
+      PAYPER_DIRECT_API_USER: "" };
+    expect(walkinCashRoute(actor, name => wrapper[name])).toBe("wrapper");
+    expect(walkinCashRoute(actor, name => ready[name])).toBe("direct");
+    expect(enabled({ ...ready, PAYPER_WALKIN_CASH_WRAPPER_ENABLED: "true" })).toBe(false);
+    expect(enabled({ ...ready, PAYPER_WALKIN_CASH_DIRECT_ENABLED: "false" })).toBe(false);
   });
   test("honors the selected actor without admitting another cashier", () => {
     expect(enabled({ ...ready, PAYPER_NONCARD_TEST_ACTOR_ID: actor })).toBe(true);

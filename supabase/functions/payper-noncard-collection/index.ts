@@ -5,7 +5,8 @@ import { buildNoncardPayperRequest, dispatchNoncardPayper, noncardCollectionAllo
   "../_shared/payper/noncard.ts";
 import { buildWalkinInvoiceReceipt, dispatchWalkinInvoiceReceipt } from
   "../_shared/payper/walkin-direct.ts";
-import { walkinCashAllowed } from "../_shared/payper/walkin-capability.ts";
+import { walkinCashAllowed, walkinCashRoute } from "../_shared/payper/walkin-capability.ts";
+import { walkinWrapperOutcome } from "../_shared/payper/walkin-wrapper-outcome.ts";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const required = (name: string) => {
@@ -136,6 +137,54 @@ Deno.serve(async request => {
       } });
     if (walkin) {
       if (!saved.created || ledger.state !== "source_frozen") return paymentJson(view(), 200, cors);
+      if (walkinCashRoute(actorId, name => Deno.env.get(name)) === "wrapper") {
+        let request: ReturnType<typeof buildNoncardPayperRequest>;
+        try {
+          const { data: control, error } = await client.from("payper_walkin_control")
+            .select("enabled,customer_system_id").eq("singleton", true).single();
+          if (error || !control?.enabled || control.customer_system_id !== 244923 ||
+            Number(ledger.source_facts?.customerSystemId) !== 244923)
+            throw new Error("walkin_customer_mismatch");
+          const facts = ledger.source_facts as Record<string, unknown>;
+          request = buildNoncardPayperRequest({
+            method: "cash", documentType: "invoice-receipt", referenceDocumentId: null,
+            amountMinor: facts.amountMinor, receiptNumber: facts.receiptNumber,
+            paidDate: facts.paidDate, items: facts.items, discount: facts.discount,
+            vatApplicable: facts.vatApplicable, check: null,
+            billing: { kind: "walkin" }, customerSystemId: 244923,
+          } as NoncardSource, { terminalNumber: required("PELECARD_TERMINAL"),
+            user: required("PELECARD_USER"), password: required("PELECARD_PASSWORD") });
+        } catch {
+          await rpc("hold_payper_source", { p_payment_id: saved.paymentId });
+          ledger.state = "source_blocked";
+          ledger.reconciliation_code = "pre_dispatch_review_required";
+          return paymentJson(view(), 200, cors);
+        }
+        await rpc("reserve_check_payper_dispatch", { p_payment_id: saved.paymentId });
+        const outcome = await dispatchNoncardPayper(request);
+        const accounting = walkinWrapperOutcome(outcome);
+        try {
+          await rpc("record_check_payper_outcome", {
+            p_payment_id: saved.paymentId, p_state: accounting.state,
+            p_document_number: accounting.documentNumber,
+            p_document_url: accounting.documentUrl,
+            p_code: accounting.code,
+            p_response_received: outcome.responseReceived === true,
+            p_provider_status_code: outcome.providerStatusCode ?? null,
+            p_invoice_status: outcome.invoiceStatus ?? null,
+            p_invoice_error: outcome.invoiceError ?? null,
+          });
+        } catch {
+          ledger.state = "dispatch_reserved";
+          ledger.reconciliation_code = "provider_outcome_unpersisted";
+          return paymentJson(view(), 200, cors);
+        }
+        ledger.state = accounting.state;
+        ledger.document_number = accounting.documentNumber;
+        ledger.document_url = accounting.documentUrl;
+        ledger.reconciliation_code = accounting.code;
+        return paymentJson(view(), 200, cors);
+      }
       let document;
       try {
         const { data: control, error: controlError } = await client.from("payper_walkin_control")

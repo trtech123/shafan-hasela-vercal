@@ -300,7 +300,7 @@ export default function PaymentScreen({
         {walkinCashEnabled && <Button variant="outline" onClick={submitWalkinCash}
           disabled={manualSaleSaving || !Number.isFinite(Number(cashReceived)) ||
             Math.round(Number(cashReceived) * 100) < Math.round(total * 100)}>
-          קבל מזומן — מכירה מזדמנת
+          קבל מזומן — לקוח כללי
         </Button>}
         <Field label="סוג לקוח"><select className={inputCls} value={checkBilling.kind} onChange={e => setCheckBilling({ ...checkBilling, kind: e.target.value })}><option value="person">יחיד</option><option value="organization">ארגון</option></select></Field>
         <Field label="שם לחיוב"><input className={inputCls} autoComplete="off" value={checkBilling.name} onChange={e => setCheckBilling({ ...checkBilling, name: e.target.value })} /></Field>

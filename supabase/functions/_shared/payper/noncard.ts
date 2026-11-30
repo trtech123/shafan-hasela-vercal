@@ -9,7 +9,9 @@ export interface NoncardSource {
   receiptNumber: string;
   paidDate: string;
   items: Array<{ name: string; qty: number; customPrice: number }>;
-  billing: { kind: "person" | "organization"; name: string; identity: string; email: string };
+  billing: { kind: "person" | "organization"; name: string; identity: string; email: string }
+    | { kind: "walkin" };
+  customerSystemId?: number;
   vatApplicable: boolean;
   check: null | { check_number: string; bank: string; branch: string;
     account_number: string; account_holder: string; amount: string | number;
@@ -63,11 +65,17 @@ export function buildNoncardPayperRequest(source: NoncardSource, auth: GatewayCr
     !clean(source.receiptNumber, 100) || source.documentType !== "invoice-receipt"
     || source.referenceDocumentId !== null)
     throw new Error("payper_source_incomplete");
-  if (!["person", "organization"].includes(source.billing.kind) ||
-    !clean(source.billing.name, 200) || !/^[0-9]{9}$/.test(source.billing.identity) ||
-    source.billing.identity === "000000000" ||
-    (source.billing.kind === "person" && !validPersonId(source.billing.identity))
-    || !clean(source.billing.email, 320) || !/^\S+@\S+\.\S+$/.test(source.billing.email))
+  const walkin = source.billing?.kind === "walkin";
+  const identified = walkin ? null : source.billing as Extract<NoncardSource["billing"], { kind: "person" | "organization" }>;
+  if (walkin) {
+    if (source.customerSystemId !== 244923 || source.method !== "cash" || source.check !== null ||
+      Object.keys(source.billing).join(",") !== "kind")
+      throw new Error("payper_walkin_source_invalid");
+  } else if (!identified || !["person", "organization"].includes(identified.kind) ||
+    !clean(identified.name, 200) || !/^[0-9]{9}$/.test(identified.identity) ||
+    identified.identity === "000000000" ||
+    (identified.kind === "person" && !validPersonId(identified.identity))
+    || !clean(identified.email, 320) || !/^\S+@\S+\.\S+$/.test(identified.email))
     throw new Error("payper_billing_incomplete");
   if (source.vatApplicable !== true) throw new Error("payper_vat_review_required");
   if (!Array.isArray(source.items) || source.items.length === 0 || source.items.length > 100)
@@ -103,9 +111,10 @@ export function buildNoncardPayperRequest(source: NoncardSource, auth: GatewayCr
     terminalNumber: auth.terminalNumber, user: auth.user, password: auth.password,
     trxRecordId: "" as const, Uid: "" as const,
     PayperParameters: { typeDocument: "Invoice-Receipt" as const, DataPayper: {
-      document_lang: "hb" as const, customer_name: source.billing.name,
-      customer_unique_id: source.billing.identity, customer_mail: source.billing.email,
-      send_by_mail: "true" as const, document_subject: source.receiptNumber,
+      document_lang: "hb" as const, customer_name: walkin ? "לקוחות מזדמנים" : identified!.name,
+      ...(walkin ? {} : { customer_unique_id: identified!.identity,
+        customer_mail: identified!.email, send_by_mail: "true" as const }),
+      document_subject: source.receiptNumber,
       document_rounded: "false" as const, document_no_vat: "false" as const, invoice_lines: lines,
       receipt_lines: [{ payment_type: source.method === "check" ? "Cheque" as const : "Cash" as const,
         date: date(paidOn), amount: String(source.amountMinor) }],

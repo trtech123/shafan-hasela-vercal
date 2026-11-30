@@ -63,7 +63,7 @@ describe("PaymentScreen payment-method separation", () => {
     const props = renderPayment({ walkinCashEnabled: true });
     fireEvent.click(screen.getByRole("button", { name: /מזומן/ }));
     fireEvent.click(screen.getByTestId('cashier-pay'));
-    fireEvent.click(screen.getByRole('button', { name: 'קבל מזומן — מכירה מזדמנת' }));
+    fireEvent.click(screen.getByRole('button', { name: 'קבל מזומן — לקוח כללי' }));
     expect(props.onConfirm).toHaveBeenCalledExactlyOnceWith('מזומן', {
       billing: { kind: 'walkin' }, document_type: 'invoice-receipt', reference_document_id: null });
   });

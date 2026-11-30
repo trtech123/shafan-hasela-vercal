@@ -20,6 +20,14 @@ test('the POS printout is identified as an internal record, not a tax document',
   expect(screen.getByText(/אינו חשבונית מס או קבלה חשבונאית/)).toBeInTheDocument();
 });
 
+test('an unresolved Payper document is clearly pending and has no official print link', () => {
+  render(<ReceiptScreen receipt={{ ...base, method: 'מזומן', accounting: {
+    state: 'reconciliation_required', documentNumber: null, documentUrl: null } }}
+    onNewSale={() => {}} />);
+  expect(screen.getByRole('heading', { name: /המסמך ממתין לאימות/ })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: /פתח והדפס מסמך רשמי/ })).not.toBeInTheDocument();
+});
+
 test('sale confirmation and printed copy use the business display name', () => {
   const write = vi.fn();
   const print = vi.fn();
