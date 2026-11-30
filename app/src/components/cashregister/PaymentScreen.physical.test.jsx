@@ -2,6 +2,9 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, expect, test, vi } from 'vitest';
+vi.mock('@/components/customers/useCustomerSearch', () => ({
+  default: () => ({ rows: [], loading: false, error: '' }),
+}));
 import PaymentScreen from './PaymentScreen';
 
 afterEach(cleanup);
@@ -61,11 +64,10 @@ test('physical action stays separate from hosted checkout when explicitly enable
   expect(onPhysical).not.toHaveBeenCalled();
   fireEvent.click(screen.getByTestId('cashier-pay'));
   expect(onPhysical).not.toHaveBeenCalled();
-  expect(screen.getByRole('dialog', { name: 'פרטי חיוב למסופון' })).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('שם לחיוב'), { target: { value: 'Test Customer' } });
   fireEvent.change(screen.getByLabelText('מספר זהות / חברה'), { target: { value: '123456782' } });
   fireEvent.change(screen.getByLabelText('דוא״ל למסמך'), { target: { value: 'test@example.com' } });
-  fireEvent.click(screen.getByRole('button', { name: 'המשך למסופון' }));
+  fireEvent.click(screen.getByTestId('cashier-pay'));
   expect(onPhysical).toHaveBeenCalledWith(expect.objectContaining({ name: 'Test Customer', identity: '123456782' }));
   expect(onDigital).not.toHaveBeenCalled();
   expect(screen.getByText('הסכום נשלח אוטומטית למסופון המשויך לקופה')).toBeInTheDocument();

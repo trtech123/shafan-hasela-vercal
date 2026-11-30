@@ -3,9 +3,13 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test, vi } from "vitest";
+const searchState = vi.hoisted(() => ({ rows: [] }));
+vi.mock('@/components/customers/useCustomerSearch', () => ({
+  default: () => ({ rows: searchState.rows, loading: false, error: '' }),
+}));
 import PaymentScreen from "./PaymentScreen";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); searchState.rows = []; });
 
 function renderPayment(overrides = {}) {
   const props = {
@@ -18,24 +22,20 @@ function renderPayment(overrides = {}) {
     noncardEnabled: { cash: true, check: false },
     ...overrides,
   };
-  render(<PaymentScreen {...props} />);
-  return props;
+  const view = render(<PaymentScreen {...props} />);
+  return { ...props, rerender: view.rerender };
 }
 
 describe("PaymentScreen payment-method separation", () => {
-  test("offers a no-details Pelecard walk-in route only behind its separate switch", () => {
-    const disabled = renderPayment({ pelecardEnabled: true });
-    fireEvent.click(screen.getByRole("button", { name: /פלאקארד/s }));
-    fireEvent.click(screen.getByTestId('cashier-pay'));
+  test("selects customer mode before tender and blocks unverified general-customer credit", () => {
+    const props = renderPayment({ pelecardEnabled: true, walkinEnabled: true, walkinCashEnabled: true });
+    expect(screen.getByRole('radio', { name: 'לקוח כללי' })).toBeChecked();
+    expect(screen.getByRole('button', { name: /פלאקארד/s })).toBeDisabled();
+    expect(screen.getByText(/אשראי ללקוח כללי טרם אומת/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'מכירה מזדמנת ללא פרטי לקוח' })).not.toBeInTheDocument();
-    expect(disabled.onPelecard).not.toHaveBeenCalled();
-    cleanup();
-    const enabled = renderPayment({ pelecardEnabled: true, walkinEnabled: true });
-    fireEvent.click(screen.getByRole("button", { name: /פלאקארד/s }));
-    fireEvent.click(screen.getByTestId('cashier-pay'));
-    expect(screen.getByText('לקוח מזוהה או עסקי')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'מכירה מזדמנת ללא פרטי לקוח' }));
-    expect(enabled.onPelecard).toHaveBeenCalledExactlyOnceWith({ kind: 'walkin' });
+    fireEvent.click(screen.getByRole('radio', { name: 'לקוח מזוהה' }));
+    expect(screen.getByRole('button', { name: /פלאקארד/s })).toBeEnabled();
+    expect(props.onPelecard).not.toHaveBeenCalled();
   });
   test("explains disabled cash and check before confirmation", () => {
     const props = renderPayment({ noncardEnabled: { cash: false, check: false } });
@@ -63,7 +63,7 @@ describe("PaymentScreen payment-method separation", () => {
     fireEvent.click(screen.getByTestId('cashier-pay'));
     fireEvent.change(screen.getByLabelText('מזומן שהתקבל (₪)'), { target: { value: '150' } });
     expect(screen.getByText('עודף: 30.00 ₪')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('סוג לקוח'), { target: { value: 'organization' } });
+    fireEvent.change(screen.getByLabelText('סוג לקוח לחיוב'), { target: { value: 'organization' } });
     fireEvent.change(screen.getByLabelText('שם לחיוב'), { target: { value: 'Club' } });
     fireEvent.change(screen.getByLabelText('מספר זהות / חברה'), { target: { value: '123456789' } });
     fireEvent.change(screen.getByLabelText('דוא״ל למסמך'), { target: { value: 'club@example.com' } });
@@ -74,12 +74,51 @@ describe("PaymentScreen payment-method separation", () => {
   });
   test("accepts cash for a walk-in without personal fields only when enabled", () => {
     const props = renderPayment({ walkinCashEnabled: true });
+    expect(screen.getByRole('radio', { name: 'לקוח כללי' })).toBeChecked();
     fireEvent.click(screen.getByRole("button", { name: /מזומן/ }));
     fireEvent.click(screen.getByTestId('cashier-pay'));
-    expect(screen.getByText(/אפשר לגבות ללקוח כללי ללא פרטי קונה/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'קבל מזומן — לקוח כללי' }));
+    expect(screen.queryByLabelText('שם לחיוב')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'אשר קבלת מזומן' }));
     expect(props.onConfirm).toHaveBeenCalledExactlyOnceWith('מזומן', {
       billing: { kind: 'walkin' }, document_type: 'invoice-receipt', reference_document_id: null });
+  });
+  test('can load an existing customer into the shared billing fields without changing the customer card', () => {
+    searchState.rows = [{ id: 'customer-1', customer_kind: 'organization', display_name: 'Existing Club',
+      billing_name: 'Club Billing', billing_company_id: '123456789',
+      billing_accounting_email: 'club@example.com', archived_at: null }];
+    const props = renderPayment({ pelecardEnabled: true, walkinCashEnabled: true });
+    fireEvent.click(screen.getByRole('radio', { name: 'לקוח מזוהה' }));
+    fireEvent.change(screen.getByLabelText('חיפוש לקוח קיים'), { target: { value: 'Club' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Existing Club' }));
+    expect(screen.getByLabelText('שם לחיוב')).toHaveValue('Club Billing');
+    expect(screen.getByLabelText('מספר זהות / חברה')).toHaveValue('123456789');
+    fireEvent.click(screen.getByRole('button', { name: /פלאקארד/s }));
+    fireEvent.click(screen.getByTestId('cashier-pay'));
+    expect(props.onPelecard).toHaveBeenCalledWith({ kind: 'organization', name: 'Club Billing',
+      identity: '123456789', email: 'club@example.com' });
+  });
+  test('switching to general customer clears a selected payment method and never sends old identity fields', () => {
+    const props = renderPayment({ pelecardEnabled: true, walkinCashEnabled: true });
+    fireEvent.click(screen.getByRole('radio', { name: 'לקוח מזוהה' }));
+    fireEvent.change(screen.getByLabelText('שם לחיוב'), { target: { value: 'Private Buyer' } });
+    fireEvent.click(screen.getByRole('button', { name: /פלאקארד/s }));
+    fireEvent.click(screen.getByRole('radio', { name: 'לקוח כללי' }));
+    expect(screen.queryByLabelText('שם לחיוב')).not.toBeInTheDocument();
+    expect(screen.getByTestId('cashier-pay')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /מזומן/ }));
+    fireEvent.click(screen.getByTestId('cashier-pay'));
+    fireEvent.click(screen.getByRole('button', { name: 'אשר קבלת מזומן' }));
+    expect(props.onConfirm).toHaveBeenCalledWith('מזומן', expect.objectContaining({
+      billing: { kind: 'walkin' },
+    }));
+    expect(props.onPelecard).not.toHaveBeenCalled();
+  });
+  test('late pilot capability does not replace billing details already entered for an identified customer', () => {
+    const props = renderPayment();
+    fireEvent.change(screen.getByLabelText('שם לחיוב'), { target: { value: 'Private Buyer' } });
+    props.rerender(<PaymentScreen {...props} walkinCashEnabled />);
+    expect(screen.getByRole('radio', { name: 'לקוח מזוהה' })).toBeChecked();
+    expect(screen.getByLabelText('שם לחיוב')).toHaveValue('Private Buyer');
   });
   test("does not offer external credit as a new payment", () => {
     const props = renderPayment();
@@ -108,15 +147,16 @@ describe("PaymentScreen payment-method separation", () => {
 
   test("starts Pelecard for an eligible linked order or standalone cart", () => {
     const props = renderPayment({ pelecardEnabled: true });
+    expect(screen.getByRole('radio', { name: 'לקוח כללי' })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: /פלאקארד/s }));
     expect(props.onPelecard).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('cashier-pay'));
     expect(props.onPelecard).not.toHaveBeenCalled();
-    expect(screen.getByRole('dialog', { name: 'פרטי חיוב לתשלום דיגיטלי' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'לקוח מזוהה' })).toBeChecked();
     fireEvent.change(screen.getByLabelText('שם לחיוב'), { target: { value: 'Test Customer' } });
     fireEvent.change(screen.getByLabelText('מספר זהות / חברה'), { target: { value: '123456782' } });
     fireEvent.change(screen.getByLabelText('דוא״ל למסמך'), { target: { value: 'test@example.com' } });
-    fireEvent.click(screen.getByRole('button', { name: 'המשך לפלאקארד' }));
+    fireEvent.click(screen.getByTestId('cashier-pay'));
     expect(props.onPelecard).toHaveBeenCalledTimes(1);
     expect(props.onPelecard).toHaveBeenCalledWith({ kind: 'person', name: 'Test Customer', identity: '123456782', email: 'test@example.com' });
     expect(props.onConfirm).not.toHaveBeenCalled();
@@ -126,11 +166,10 @@ describe("PaymentScreen payment-method separation", () => {
     const props = renderPayment({ pelecardEnabled: true });
     fireEvent.click(screen.getByRole('button', { name: /פלאקארד/s }));
     fireEvent.click(screen.getByTestId('cashier-pay'));
-    expect(screen.getByText(/אין צורך לבחור או לפתוח כרטיס לקוח בקופה/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('שם לחיוב'), { target: { value: 'Walk-in Customer' } });
     fireEvent.change(screen.getByLabelText('מספר זהות / חברה'), { target: { value: '123456782' } });
     fireEvent.change(screen.getByLabelText('דוא״ל למסמך'), { target: { value: 'walkin@example.com' } });
-    fireEvent.click(screen.getByRole('button', { name: 'המשך לפלאקארד' }));
+    fireEvent.click(screen.getByTestId('cashier-pay'));
     expect(props.onPelecard).toHaveBeenCalledWith({ kind: 'person', name: 'Walk-in Customer',
       identity: '123456782', email: 'walkin@example.com' });
   });

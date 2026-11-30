@@ -29,12 +29,10 @@ afterEach(() => { cleanup(); vi.unstubAllEnvs(); state.invoke.mockReset(); state
   state.role = 'admin'; state.userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; });
 
 function completeDigitalBilling() {
-  const dialog = screen.getByRole('dialog', { name: 'פרטי חיוב לתשלום דיגיטלי' });
   fireEvent.change(screen.getByLabelText('שם לחיוב'), { target: { value: 'Test Customer' } });
   fireEvent.change(screen.getByLabelText('מספר זהות / חברה'), { target: { value: '123456782' } });
   fireEvent.change(screen.getByLabelText('דוא״ל למסמך'), { target: { value: 'test@example.com' } });
-  fireEvent.click(screen.getByRole('button', { name: 'המשך לפלאקארד' }));
-  expect(dialog).not.toBeInTheDocument();
+  fireEvent.click(screen.getByTestId('cashier-pay'));
 }
 
 async function addVerifiedProduct() {
@@ -52,6 +50,27 @@ test('standalone CT20 stays hidden until its own site and workstation release ga
   fireEvent.click(screen.getByRole('button', { name: /המשך לתשלום/ }));
   await screen.findByRole('button', { name: /פלאקארד — תשלום מאומת/ });
   expect(screen.queryByRole('button', { name: /תשלום במסופון פיזי/ })).not.toBeInTheDocument();
+});
+
+test('general-customer cash sends its mode to the existing verified collection endpoint without buyer details', async () => {
+  vi.stubEnv('VITE_POS_WALKIN_CUSTOMER_LINK_VERIFIED', 'true');
+  vi.stubEnv('VITE_POS_WALKIN_CASH_ENABLED', 'true');
+  state.invoke.mockImplementation(async (name, { body }) => name === 'payper-noncard-collection'
+    && body.action === 'capabilities'
+    ? { data: { collectionEnabled: { cash: false, check: false }, walkinCashEnabled: true }, error: null }
+    : { data: { receiptNumber: 'pilot-receipt', accounting: { state: 'pending' } }, error: null });
+  render(<CashRegister />);
+  await addVerifiedProduct();
+  fireEvent.click(screen.getByRole('button', { name: /המשך לתשלום/ }));
+  await waitFor(() => expect(screen.getByRole('radio', { name: 'לקוח כללי' })).toBeChecked());
+  fireEvent.change(screen.getByRole('combobox', { name: 'אתר המכירה' }), { target: { value: 'עכו' } });
+  fireEvent.click(screen.getByRole('button', { name: /מזומן/ }));
+  fireEvent.click(screen.getByTestId('cashier-pay'));
+  fireEvent.click(screen.getByRole('button', { name: 'אשר קבלת מזומן' }));
+  await waitFor(() => expect(state.invoke).toHaveBeenCalledWith('payper-noncard-collection', expect.objectContaining({
+    body: expect.objectContaining({ action: 'collect', method: 'cash', billing: { kind: 'walkin' },
+      documentType: 'invoice-receipt' }),
+  })));
 });
 
 test('standalone cashier shows a 422 catalog rejection after the real cart and Pay controls', async () => {

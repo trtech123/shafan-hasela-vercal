@@ -273,6 +273,10 @@ export default function CashRegister() {
 
   const handlePelecardStart = async billing => {
     if (!canPayOrder || digitalInFlight.current) return;
+    if (billing?.kind === 'walkin') {
+      toast.error('אשראי ללקוח כללי טרם אומת. בחרו לקוח מזוהה או תשלום מזומן זמין.');
+      return;
+    }
     if (linkedOrder?.id) { navigate(`/cashregister?orderId=${encodeURIComponent(linkedOrder.id)}`); return; }
     if (!accountingSite) { toast.error('בחרו אתר מכירה לפני תחילת התשלום'); return; }
     if (!canHostedCart) return;
@@ -318,6 +322,7 @@ export default function CashRegister() {
   };
 
   const handlePhysicalStart = async billing => {
+    if (billing?.kind === 'walkin') return;
     if (!standalonePhysicalGate || !physicalReady ||
       import.meta.env.VITE_PELECARD_PHYSICAL_ENABLED !== 'true' ||
       !canPayPhysical || linkedOrder?.id || !canHostedCart) return;
@@ -399,8 +404,7 @@ export default function CashRegister() {
         noncardEnabled={{ ...noncardEnabled,
           cash: noncardEnabled.cash && accountingSite === standaloneSite && Boolean(standaloneSite),
           check: noncardEnabled.check && accountingSite === standaloneSite && Boolean(standaloneSite) }}
-        walkinCashEnabled={walkinCashEnabled && !linkedOrder?.id &&
-          accountingSite === standaloneSite && Boolean(standaloneSite)}
+        walkinCashEnabled={walkinCashEnabled && !linkedOrder?.id}
         onPelecard={handlePelecardStart}
         pelecardBusy={digitalBusy}
         paymentError={paymentError || (!standaloneSite
@@ -413,9 +417,6 @@ export default function CashRegister() {
         physicalTerminalEnabled={Boolean(standalonePhysicalGate && physicalFlag && physicalReady &&
           canPayPhysical && canHostedCart && !linkedOrder?.id && !physicalBusy)}
         pelecardEnabled={canPayOrder && (Boolean(linkedOrder?.id)||canHostedCart)}
-        walkinEnabled={import.meta.env.VITE_POS_WALKIN_CUSTOMER_LINK_VERIFIED === 'true' &&
-          import.meta.env.VITE_POS_WALKIN_ENABLED === 'true' &&
-          canPayOrder && canHostedCart && !linkedOrder?.id}
         pelecardHint={linkedOrder?.id?'מעבר לתשלום ההזמנה השמורה; הסכום לפי ההזמנה':
           canHostedCart?`מתחם ${standaloneSite}; מחירי הקטלוג והסכום יאומתו בשרת לפני מעבר לפלאקארד`:
           'תשלום פלאקארד דורש מחיר קטלוג קבוע וללא שינוי ידני; הנחה מחייבת מנהל'}

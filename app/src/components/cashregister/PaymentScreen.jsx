@@ -6,6 +6,7 @@ import PhysicalTerminalStatus from './PhysicalTerminalStatus.jsx';
 import { billingReviewIssues } from '@/payments/payperBilling';
 import { isUnverifiedTender } from '@/payments/unverifiedTenders';
 import { ACCOUNTING_SITES } from '@/payments/accountingSite';
+import useCustomerSearch from '@/components/customers/useCustomerSearch';
 
 const PAYMENT_METHODS = [
   { key: "מזומן",       label: "מזומן",         icon: Banknote,     color: "from-emerald-600 to-emerald-700", hint: "קבל מזומן וסמן ידנית" },
@@ -70,7 +71,6 @@ export default function PaymentScreen({
   pelecardBusy = false,
   paymentError = '',
   pelecardEnabled = false,
-  walkinEnabled = false,
   walkinCashEnabled = false,
   pelecardHint,
   manualSaleSaving = false,
@@ -83,15 +83,23 @@ export default function PaymentScreen({
   // null = method grid; CHECK_METHOD = single-check form; SPLIT_METHOD = split builder.
   const [detailFor, setDetailFor] = useState(null);
   const [selectedMethod, setSelectedMethod] = useState(null);
-  const [physicalBillingOpen, setPhysicalBillingOpen] = useState(false);
-  const [digitalBillingOpen, setDigitalBillingOpen] = useState(false);
+  const [customerMode, setCustomerMode] = useState('general');
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [selectedCustomer, setSelectedCustomer] = useState(null);
+  const customerResults = useCustomerSearch(customerSearch, {
+    enabled: customerMode === 'identified' && customerSearch.trim().length >= 2,
+  });
   const [check, setCheck] = useState({ ...emptyCheck, amount: String(total) });
   const [checkBilling, setCheckBilling] = useState({ kind: 'person', name: '', identity: '', email: '' });
   const [cashReceived, setCashReceived] = useState(String(total));
+  const generalSelected = customerMode === 'general' && walkinCashEnabled;
+  const identifiedBillingValid = billingReviewIssues(checkBilling).length === 0;
   const selectedUnavailable = (selectedMethod === CASH_METHOD && !noncardEnabled.cash) ||
     (selectedMethod === CHECK_METHOD && !noncardEnabled.check) ||
     (selectedMethod === SPLIT_METHOD && !noncardEnabled.cash) ||
     (selectedMethod === 'physical' && !physicalTerminalEnabled) ||
+    (generalSelected && selectedMethod !== CASH_METHOD) ||
+    (!generalSelected && ['digital', 'physical'].includes(selectedMethod) && !identifiedBillingValid) ||
     isUnverifiedTender(selectedMethod) ||
     (selectedMethod && selectedMethod !== 'digital' && selectedMethod !== 'physical' &&
       !manualMethodsEnabled);
@@ -116,14 +124,14 @@ export default function PaymentScreen({
   const paySelected = () => {
     if (isUnverifiedTender(selectedMethod)) return;
     if (selectedMethod === 'digital') {
-      if (billingReviewIssues(checkBilling).length) return setDigitalBillingOpen(true);
+      if (generalSelected || !identifiedBillingValid) return;
       return onPelecard(checkBilling);
     }
     if (selectedMethod === 'physical') {
-      if (!physicalTerminalEnabled) return;
-      if (billingReviewIssues(checkBilling).length) return setPhysicalBillingOpen(true);
+      if (generalSelected || !physicalTerminalEnabled || !identifiedBillingValid) return;
       return onPhysicalTerminal(checkBilling);
     }
+    if (generalSelected && selectedMethod !== CASH_METHOD) return;
     if (selectedMethod === SPLIT_METHOD) return enterSplit();
     if (selectedMethod === CASH_METHOD && !noncardEnabled.cash) return;
     if (selectedMethod === CHECK_METHOD && !noncardEnabled.check) return;
@@ -196,15 +204,11 @@ export default function PaymentScreen({
   };
 
   const submitCash = () => {
-    if (noncardEnabled.identifiedCash === false || billingReviewIssues(checkBilling).length > 0 ||
+    if (!noncardEnabled.cash || (generalSelected ? !walkinCashEnabled : noncardEnabled.identifiedCash === false || !identifiedBillingValid)) return;
+    if (
       !Number.isFinite(Number(cashReceived)) || Math.round(Number(cashReceived) * 100) < Math.round(total * 100)) return;
-    onConfirm(CASH_METHOD, { billing: checkBilling, document_type: 'invoice-receipt', reference_document_id: null });
-  };
-  const submitWalkinCash = () => {
-    if (!walkinCashEnabled || manualSaleSaving ||
-      !Number.isFinite(Number(cashReceived)) ||
-      Math.round(Number(cashReceived) * 100) < Math.round(total * 100)) return;
-    onConfirm(CASH_METHOD, { billing: { kind: 'walkin' },
+    if (manualSaleSaving) return;
+    onConfirm(CASH_METHOD, { billing: generalSelected ? { kind: 'walkin' } : checkBilling,
       document_type: 'invoice-receipt', reference_document_id: null });
   };
 
@@ -295,55 +299,12 @@ export default function PaymentScreen({
   const cashDialog = <Dialog open={detailFor === CASH_METHOD} onOpenChange={open => { if (!open) setDetailFor(null); }}>
     <DialogContent dir="rtl" aria-describedby="cash-receipt-help" className="max-h-[90vh] overflow-y-auto bg-slate-900 text-white">
         <DialogTitle>אישור קבלת מזומן</DialogTitle>
-        <p id="cash-receipt-help">סכום: {total.toFixed(2)} ₪ · {walkinCashEnabled
-          ? 'אפשר לגבות ללקוח כללי ללא פרטי קונה, או להזין פרטים ללקוח מזוהה/עסקי למסמך Payper.'
-          : 'פרטי לקוח מזוהה/עסקי נדרשים למסמך Payper.'}</p>
+        <p id="cash-receipt-help">סכום: {total.toFixed(2)} ₪ · {generalSelected ? 'לקוח כללי; אין צורך בפרטי קונה.' : 'לקוח מזוהה; פרטי החיוב הוזנו במסך התשלום.'}</p>
         <Field label="מזומן שהתקבל (₪)"><input className={inputCls} type="number" min={total} step="0.01" value={cashReceived} onChange={e => setCashReceived(e.target.value)} /></Field>
         {Number(cashReceived) >= total && <p>עודף: {((Math.round(Number(cashReceived) * 100) - Math.round(total * 100)) / 100).toFixed(2)} ₪</p>}
-        {walkinCashEnabled && <Button onClick={submitWalkinCash}
-          className="w-full bg-emerald-600 text-white hover:bg-emerald-500"
-          disabled={manualSaleSaving || !Number.isFinite(Number(cashReceived)) ||
-            Math.round(Number(cashReceived) * 100) < Math.round(total * 100)}>
-          קבל מזומן — לקוח כללי
-        </Button>}
-        <p className="text-sm font-semibold text-slate-200">לקוח מזוהה או עסקי</p>
-        <Field label="סוג לקוח"><select className={inputCls} value={checkBilling.kind} onChange={e => setCheckBilling({ ...checkBilling, kind: e.target.value })}><option value="person">יחיד</option><option value="organization">ארגון</option></select></Field>
-        <Field label="שם לחיוב"><input className={inputCls} autoComplete="off" value={checkBilling.name} onChange={e => setCheckBilling({ ...checkBilling, name: e.target.value })} /></Field>
-        <Field label="מספר זהות / חברה"><input className={inputCls} autoComplete="off" inputMode="numeric" value={checkBilling.identity} onChange={e => setCheckBilling({ ...checkBilling, identity: e.target.value })} /></Field>
-        <Field label="דוא״ל למסמך"><input className={inputCls} autoComplete="off" type="email" value={checkBilling.email} onChange={e => setCheckBilling({ ...checkBilling, email: e.target.value })} /></Field>
-        <Button onClick={submitCash} disabled={manualSaleSaving || noncardEnabled.identifiedCash === false ||
-          billingReviewIssues(checkBilling).length > 0 ||
+        <Button onClick={submitCash} className="w-full bg-emerald-600 text-white hover:bg-emerald-500"
+          disabled={manualSaleSaving || !noncardEnabled.cash || (!generalSelected && (noncardEnabled.identifiedCash === false || !identifiedBillingValid)) ||
           !Number.isFinite(Number(cashReceived)) || Math.round(Number(cashReceived) * 100) < Math.round(total * 100)}>אשר קבלת מזומן</Button>
-    </DialogContent>
-  </Dialog>;
-  const physicalBillingDialog = <Dialog open={physicalBillingOpen} onOpenChange={setPhysicalBillingOpen}>
-    <DialogContent dir="rtl" aria-describedby="physical-billing-help" className="max-h-[90vh] overflow-y-auto bg-slate-900 text-white">
-      <DialogTitle>פרטי חיוב למסופון</DialogTitle>
-      <p id="physical-billing-help">אין צורך לפתוח כרטיס לקוח בקופה. למסמך הרשמי נדרשים פרטי חיוב מאומתים; השלימו רק את החסר לפני הפעלת המסופון.</p>
-      <Field label="סוג לקוח"><select className={inputCls} value={checkBilling.kind} onChange={e => setCheckBilling({ ...checkBilling, kind: e.target.value })}><option value="person">יחיד</option><option value="organization">ארגון</option></select></Field>
-      <Field label="שם לחיוב"><input className={inputCls} autoComplete="off" value={checkBilling.name} onChange={e => setCheckBilling({ ...checkBilling, name: e.target.value })} /></Field>
-      <Field label="מספר זהות / חברה"><input className={inputCls} autoComplete="off" inputMode="numeric" value={checkBilling.identity} onChange={e => setCheckBilling({ ...checkBilling, identity: e.target.value })} /></Field>
-      <Field label="דוא״ל למסמך"><input className={inputCls} autoComplete="off" type="email" value={checkBilling.email} onChange={e => setCheckBilling({ ...checkBilling, email: e.target.value })} /></Field>
-      <Button disabled={physicalTerminalBusy || billingReviewIssues(checkBilling).length > 0} onClick={() => {
-        setPhysicalBillingOpen(false); onPhysicalTerminal(checkBilling);
-      }}>המשך למסופון</Button>
-    </DialogContent>
-  </Dialog>;
-  const digitalBillingDialog = <Dialog open={digitalBillingOpen} onOpenChange={setDigitalBillingOpen}>
-    <DialogContent dir="rtl" aria-describedby="digital-billing-help" className="max-h-[90vh] overflow-y-auto bg-slate-900 text-white">
-      <DialogTitle>פרטי חיוב לתשלום דיגיטלי</DialogTitle>
-      <p id="digital-billing-help">אין צורך לבחור או לפתוח כרטיס לקוח בקופה. למכירה על שם לקוח מזוהה הזינו פרטי חיוב; למכירה מזדמנת רגילה בחרו במסלול הנפרד. התשלום יתבצע בדף המאובטח של פלאקארד.</p>
-      {walkinEnabled && <Button variant="outline" disabled={pelecardBusy} onClick={() => {
-        setDigitalBillingOpen(false); onPelecard({ kind: 'walkin' });
-      }}>מכירה מזדמנת ללא פרטי לקוח</Button>}
-      <p className="text-sm font-semibold text-slate-200">לקוח מזוהה או עסקי</p>
-      <Field label="סוג לקוח"><select className={inputCls} value={checkBilling.kind} onChange={e => setCheckBilling({ ...checkBilling, kind: e.target.value })}><option value="person">יחיד</option><option value="organization">ארגון</option></select></Field>
-      <Field label="שם לחיוב"><input className={inputCls} autoComplete="off" value={checkBilling.name} onChange={e => setCheckBilling({ ...checkBilling, name: e.target.value })} /></Field>
-      <Field label="מספר זהות / חברה"><input className={inputCls} autoComplete="off" inputMode="numeric" value={checkBilling.identity} onChange={e => setCheckBilling({ ...checkBilling, identity: e.target.value })} /></Field>
-      <Field label="דוא״ל למסמך"><input className={inputCls} autoComplete="off" type="email" value={checkBilling.email} onChange={e => setCheckBilling({ ...checkBilling, email: e.target.value })} /></Field>
-      <Button disabled={pelecardBusy || billingReviewIssues(checkBilling).length > 0} onClick={() => {
-        setDigitalBillingOpen(false); onPelecard(checkBilling);
-      }}>המשך לפלאקארד</Button>
     </DialogContent>
   </Dialog>;
 
@@ -421,8 +382,6 @@ export default function PaymentScreen({
   return (
     <div className="min-h-screen bg-slate-900 text-white flex flex-col items-center justify-center p-6" dir="rtl">
       {cashDialog}
-      {physicalBillingDialog}
-      {digitalBillingDialog}
       <div className="w-full max-w-lg space-y-8">
 
         <div className="text-center">
@@ -446,13 +405,61 @@ export default function PaymentScreen({
           {!accountingSite && <span className="block text-amber-300">נדרש אתר לפני תחילת תשלום</span>}
         </label>
 
+        <fieldset className="space-y-3 rounded-2xl border border-slate-600 bg-slate-800/60 p-4">
+          <legend className="px-2 font-semibold">סוג לקוח למכירה</legend>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 ${generalSelected ? 'border-emerald-400 bg-emerald-950' : 'border-slate-600'}`}>
+              <input type="radio" name="pos-customer-mode" value="general" checked={generalSelected}
+                disabled={!walkinCashEnabled} onChange={() => { setCustomerMode('general'); setSelectedMethod(null); }} />
+              <span>לקוח כללי</span>
+            </label>
+            <label className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 ${!generalSelected ? 'border-emerald-400 bg-emerald-950' : 'border-slate-600'}`}>
+              <input type="radio" name="pos-customer-mode" value="identified" checked={!generalSelected}
+                onChange={() => { setCustomerMode('identified'); setSelectedMethod(null); }} />
+              <span>לקוח מזוהה</span>
+            </label>
+          </div>
+          {generalSelected ? <p className="text-sm text-slate-300">ללא פרטי קונה. בניסיון הנוכחי זמין רק תשלום במזומן.</p>
+            : <div className="space-y-3">
+              {!walkinCashEnabled && <p className="text-sm text-amber-300">לקוח כללי זמין כרגע למשתמש הניסיון בלבד.</p>}
+              <Field label="חיפוש לקוח קיים"><input className={inputCls} value={customerSearch}
+                onChange={event => { setCustomerMode('identified'); setCustomerSearch(event.target.value); }} placeholder="שם, טלפון או אימייל" /></Field>
+              {customerSearch.trim().length >= 2 && <div className="max-h-36 overflow-y-auto space-y-1" aria-label="תוצאות חיפוש לקוחות">
+                {customerResults.loading ? <p>מחפש לקוחות…</p> : customerResults.error ? <p role="alert">{customerResults.error}</p>
+                  : customerResults.rows.filter(row => !row.archived_at).map(row => <button key={row.id} type="button"
+                    className="block w-full rounded-lg border border-slate-600 p-2 text-right hover:bg-slate-700"
+                    onClick={() => {
+                      setCustomerMode('identified');
+                      setSelectedCustomer(row);
+                      setCheckBilling({ kind: row.customer_kind === 'organization' ? 'organization' : 'person',
+                        name: row.billing_name || row.organization_name || row.display_name || '',
+                        identity: row.billing_company_id || '',
+                        email: row.billing_accounting_email || row.email || '' });
+                      setCustomerSearch('');
+                    }}>{row.display_name}</button>)}
+              </div>}
+              {selectedCustomer && <p className="text-sm text-emerald-300">נטענו פרטי כרטיס: {selectedCustomer.display_name}. השלימו פרטי חיוב חסרים; הכרטיס לא יעודכן.</p>}
+              <Field label="סוג לקוח לחיוב"><select className={inputCls} value={checkBilling.kind}
+                onChange={event => { setCustomerMode('identified'); setCheckBilling({ ...checkBilling, kind: event.target.value }); }}>
+                <option value="person">יחיד</option><option value="organization">ארגון</option>
+              </select></Field>
+              <Field label="שם לחיוב"><input className={inputCls} autoComplete="off" value={checkBilling.name}
+                onChange={event => { setCustomerMode('identified'); setCheckBilling({ ...checkBilling, name: event.target.value }); }} /></Field>
+              <Field label="מספר זהות / חברה"><input className={inputCls} autoComplete="off" inputMode="numeric"
+                value={checkBilling.identity} onChange={event => { setCustomerMode('identified'); setCheckBilling({ ...checkBilling, identity: event.target.value }); }} /></Field>
+              <Field label="דוא״ל למסמך"><input className={inputCls} autoComplete="off" type="email"
+                value={checkBilling.email} onChange={event => { setCustomerMode('identified'); setCheckBilling({ ...checkBilling, email: event.target.value }); }} /></Field>
+              {!identifiedBillingValid && <p className="text-sm text-amber-300">להמשך התשלום יש להשלים שם, מספר זיהוי ודוא״ל תקינים.</p>}
+            </div>}
+        </fieldset>
+
         <div className="space-y-2">
           <p className="text-slate-400 text-sm font-medium text-center mb-4">בחר אמצעי תשלום</p>
           {paymentError && <p role="alert" className="rounded-xl border border-rose-400 bg-rose-950 p-3 text-sm text-rose-100">{paymentError}</p>}
           <button
             onClick={() => setSelectedMethod('digital')}
             aria-pressed={selectedMethod === 'digital'}
-            disabled={pelecardBusy || !pelecardEnabled}
+            disabled={pelecardBusy || !pelecardEnabled || generalSelected}
             className={`w-full bg-gradient-to-l from-cyan-600 to-sky-700 rounded-2xl p-5 flex items-center gap-4 hover:opacity-90 active:scale-[0.98] transition-all text-right disabled:opacity-60 disabled:cursor-wait ${selectedMethod === 'digital' ? 'ring-4 ring-white' : ''}`}
           >
             <div className="w-12 h-12 rounded-xl bg-white/20 flex items-center justify-center flex-shrink-0">
@@ -462,14 +469,14 @@ export default function PaymentScreen({
             </div>
             <div>
               <p className="font-bold text-lg">פלאקארד — תשלום מאומת</p>
-              <p className="text-white/70 text-sm">{pelecardHint || (pelecardEnabled ? 'מעבר לתשלום המאובטח' : 'תשלום פלאקארד אינו זמין לסל זה')}</p>
+              <p className="text-white/70 text-sm">{generalSelected ? 'אשראי ללקוח כללי טרם אומת' : pelecardHint || (pelecardEnabled ? 'מעבר לתשלום המאובטח' : 'תשלום פלאקארד אינו זמין לסל זה')}</p>
             </div>
             <div className="mr-auto text-white/40 text-2xl">←</div>
           </button>
           {physicalTerminalVisible && (
             <button type="button" onClick={() => setSelectedMethod('physical')}
               aria-pressed={selectedMethod === 'physical'}
-              disabled={!physicalTerminalSelectable || pelecardBusy || manualSaleSaving}
+              disabled={generalSelected || !physicalTerminalSelectable || pelecardBusy || manualSaleSaving}
               className={`w-full bg-gradient-to-l from-indigo-600 to-indigo-700 rounded-2xl p-5 flex items-center gap-4 text-right disabled:opacity-60 disabled:cursor-not-allowed ${selectedMethod === 'physical' ? 'ring-4 ring-white' : ''}`}>
               <CreditCard className="w-8 h-8 text-white" />
               <span><strong className="block text-lg">תשלום במסופון פיזי</strong>
@@ -479,7 +486,7 @@ export default function PaymentScreen({
           )}
           {PAYMENT_METHODS.map(method => {
             const Icon = method.icon;
-            const disabled = !manualMethodsEnabled || isUnverifiedTender(method.key) ||
+            const disabled = !manualMethodsEnabled || (generalSelected && method.key !== CASH_METHOD) || isUnverifiedTender(method.key) ||
               (method.key === CASH_METHOD && !noncardEnabled.cash) ||
               (method.key === CHECK_METHOD && !noncardEnabled.check);
             return (

@@ -15,7 +15,7 @@ vi.mock('@/api/supabaseClient',()=>({supabase:{from:table=>({select:()=>({eq:asy
 vi.mock('@/components/cashregister/ActivityGrid',()=>({default:({activities,onAdd})=><div>{activities.map(item=><button key={item.id} onClick={()=>onAdd(item)}>add service</button>)}</div>}));
 vi.mock('@/components/cashregister/ProductGrid',()=>({default:({products,onAdd})=><div>{products.map(item=><button key={item.id} onClick={()=>onAdd(item)}>add product</button>)}</div>}));
 vi.mock('@/components/cashregister/Cart',()=>({default:({onCheckout,onLinkOrder})=><div><button onClick={onCheckout}>checkout</button><button onClick={()=>onLinkOrder({id:orderId,order_number:'ORD-1'})}>link order</button></div>}));
-vi.mock('@/components/cashregister/PaymentScreen',()=>({default:({onPelecard,pelecardEnabled,onPhysicalTerminal,physicalTerminalVisible,physicalTerminalEnabled,physicalTerminalSelectable,onAccountingSiteChange})=><><button onClick={()=>onAccountingSiteChange('עכו')}>choose site</button><button disabled={!pelecardEnabled} onClick={()=>onPelecard({kind:'person',name:'Test Customer',identity:'123456782',email:'test@example.com'})}>Pelecard</button>{physicalTerminalVisible&&<button disabled={!physicalTerminalSelectable} onClick={physicalTerminalEnabled?onPhysicalTerminal:()=>{}}>Physical</button>}</>}));
+vi.mock('@/components/cashregister/PaymentScreen',()=>({default:({onPelecard,pelecardEnabled,onPhysicalTerminal,physicalTerminalVisible,physicalTerminalEnabled,physicalTerminalSelectable,onAccountingSiteChange})=><><button onClick={()=>onAccountingSiteChange('עכו')}>choose site</button><button disabled={!pelecardEnabled} onClick={()=>onPelecard({kind:'person',name:'Test Customer',identity:'123456782',email:'test@example.com'})}>Pelecard</button><button onClick={()=>onPelecard({kind:'walkin'})}>Unverified walkin credit</button>{physicalTerminalVisible&&<button disabled={!physicalTerminalSelectable} onClick={physicalTerminalEnabled?onPhysicalTerminal:()=>{}}>Physical</button>}</>}));
 vi.mock('@/components/cashregister/ReceiptScreen',()=>({default:()=>null}));
 vi.mock('sonner',()=>({toast:{error:vi.fn()}}));
 vi.mock('@/payments/posPayments',async importOriginal=>({...(await importOriginal()),startPosCheckout:(...args)=>state.start(...args)}));
@@ -33,6 +33,12 @@ beforeEach(()=>state.availability.mockImplementation(async()=>({visible:true,rea
   route:import.meta.env.VITE_PELECARD_PHYSICAL_DIRECT_ENABLED==='true'?'direct':'hosted'})));
 afterEach(()=>{cleanup();state.navigate.mockReset();state.start.mockReset();state.physical.mockReset();state.direct.mockReset();state.availability.mockReset();state.role='admin';vi.unstubAllEnvs();sessionStorage.clear();localStorage.clear()});
 describe('Cash Register hosted routes',()=>{
+  test('rejects direct UI invocation of unverified general-customer credit',async()=>{
+    render(<CashRegister/>);await addVerifiedProduct();
+    fireEvent.click(screen.getByText('checkout'));fireEvent.click(screen.getByText('choose site'));
+    fireEvent.click(screen.getByText('Unverified walkin credit'));
+    expect(state.start).not.toHaveBeenCalled();
+  });
   test('the backend cashier role can use hosted POS checkout',async()=>{
     state.role='cashier';
     render(<CashRegister/>);await addVerifiedProduct();
