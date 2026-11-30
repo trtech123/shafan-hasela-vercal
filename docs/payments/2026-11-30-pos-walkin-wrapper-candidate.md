@@ -1,6 +1,7 @@
 # General-customer POS cash through the existing Pelecard–Payper wrapper
 
-Local candidate based on `44e9f72`; no QuotaGuard change is included. This is
+Local candidate includes `44e9f72` and the later standalone POS work in
+`2dccf4d`; no QuotaGuard change is included. This is
 not approval to take cash or issue a document. No schema migration is needed.
 
 ## Observed Production prerequisites

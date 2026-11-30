@@ -35,6 +35,8 @@ describe("walk-in cash server gate", () => {
     expect(walkinCashRoute(actor, name => wrapper[name])).toBe("wrapper");
     expect(walkinCashRoute(actor, name => ready[name])).toBe("direct");
     expect(enabled({ ...ready, PAYPER_WALKIN_CASH_WRAPPER_ENABLED: "true" })).toBe(false);
+    expect(enabled({ ...ready, PAYPER_DIRECT_API_KEY: "",
+      PAYPER_WALKIN_CASH_WRAPPER_ENABLED: "true" })).toBe(false);
     expect(enabled({ ...ready, PAYPER_WALKIN_CASH_DIRECT_ENABLED: "false" })).toBe(false);
   });
   test("honors the selected actor without admitting another cashier", () => {

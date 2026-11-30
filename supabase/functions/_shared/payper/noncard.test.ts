@@ -28,6 +28,13 @@ describe("non-card Payper check documents", () => {
       billing: { kind: "walkin" }, customerSystemId: 1 }, auth))
       .toThrow("payper_walkin_source_invalid");
   });
+  it("uses the verified discounted total of ₪1 for both invoice and cash receipt", () => {
+    const request = buildNoncardPayperRequest({ ...source(), method: "cash", check: null,
+      amountMinor: 100, discount: { type: "הנחה כללית", mode: "fixed", value: 117 },
+      billing: { kind: "walkin" }, customerSystemId: 244923 }, auth);
+    expect(request.PayperParameters.DataPayper.invoice_lines[0].price_per_unit).toBe("100");
+    expect(request.PayperParameters.DataPayper.receipt_lines[0].amount).toBe("100");
+  });
   it("restricts live test collection to the selected cashier when configured", () => {
     const actor = "11111111-1111-4111-8111-111111111111";
     const flags = new Map([["PAYPER_NONCARD_COLLECTION_ENABLED", "true"],
