@@ -89,7 +89,9 @@ export default function CashRegister() {
       .then(({ data, error }) => {
         if (active && !error) {
           const identifiedCash = data?.collectionEnabled?.cash === true;
-          const walkinCash = import.meta.env.VITE_POS_WALKIN_CUSTOMER_LINK_VERIFIED === 'true' &&
+          const walkinCash = (import.meta.env.VITE_POS_WALKIN_CUSTOMER_LINK_VERIFIED === 'true' ||
+            (import.meta.env.VITE_POS_WALKIN_CASH_PILOT_ENABLED === 'true' &&
+              data?.walkinCashPilotEnabled === true)) &&
             import.meta.env.VITE_POS_WALKIN_CASH_ENABLED === 'true' &&
             data?.walkinCashEnabled === true;
           setWalkinCashEnabled(walkinCash);

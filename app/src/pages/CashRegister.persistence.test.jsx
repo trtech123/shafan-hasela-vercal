@@ -37,6 +37,38 @@ test('a pilot capability does not expose general-customer cash before Payper lin
   expect(screen.getByTestId('walkin-cash-state')).toHaveTextContent('false');
   expect(screen.getByText('pay cash')).toBeDisabled();
 });
+test('only the explicit pilot UI switch plus the server pilot capability exposes general cash', async () => {
+  vi.stubEnv('VITE_POS_WALKIN_CASH_ENABLED', 'true');
+  vi.stubEnv('VITE_POS_WALKIN_CASH_PILOT_ENABLED', 'true');
+  vi.stubEnv('VITE_POS_WALKIN_CUSTOMER_LINK_VERIFIED', 'false');
+  failure.invoke.mockResolvedValue({ data: {
+    collectionEnabled: { cash: false, check: false }, walkinCashEnabled: true,
+    walkinCashPilotEnabled: true,
+  }, error: null });
+  render(<CashRegister />);
+  fireEvent.click(await screen.findByText('מוצרים'));
+  fireEvent.click(screen.getByText('add product'));
+  fireEvent.click(screen.getByText('checkout'));
+  fireEvent.click(screen.getByText('choose site'));
+  await waitFor(() => expect(screen.getByTestId('walkin-cash-state')).toHaveTextContent('true'));
+  expect(screen.getByText('pay cash')).toHaveAttribute('data-ready', 'true');
+});
+test('a browser pilot switch alone cannot override a missing server pilot capability', async () => {
+  vi.stubEnv('VITE_POS_WALKIN_CASH_ENABLED', 'true');
+  vi.stubEnv('VITE_POS_WALKIN_CASH_PILOT_ENABLED', 'true');
+  failure.invoke.mockResolvedValue({ data: {
+    collectionEnabled: { cash: false, check: false }, walkinCashEnabled: true,
+    walkinCashPilotEnabled: false,
+  }, error: null });
+  render(<CashRegister />);
+  fireEvent.click(await screen.findByText('מוצרים'));
+  fireEvent.click(screen.getByText('add product'));
+  fireEvent.click(screen.getByText('checkout'));
+  fireEvent.click(screen.getByText('choose site'));
+  await waitFor(() => expect(failure.invoke).toHaveBeenCalledTimes(1));
+  expect(screen.getByTestId('walkin-cash-state')).toHaveTextContent('false');
+  expect(screen.getByText('pay cash')).toBeDisabled();
+});
 test('cash cannot be accepted for a product whose site mapping is pending', async () => {
   failure.productSite = 'שטח';
   failure.invoke.mockResolvedValue({ data: { collectionEnabled: { cash: true, check: false } }, error: null });
