@@ -6,10 +6,12 @@ not approval to take cash or issue a document. No schema migration is needed.
 
 ## Observed Production prerequisites
 
-In Payper, **הגדרות הפקת מסמכים → הגדרות נוספות → חייב מספר ח״פ/ת״ז לקוח בעת הפקת חשבוניות**
-is checked. The accountant approved making this account-wide field optional,
-but changing the setting needs separate Production approval. The field remains
-available. This affects Payper's manual UI and other integrations globally;
+On 30 November 2026, with the user's separate approval, Payper's
+**הגדרות הפקת מסמכים → הגדרות נוספות → חייב מספר ח״פ/ת״ז לקוח בעת הפקת חשבוניות**
+was unchecked and saved. A fresh view showed the switch off. The Payper
+Invoice-Receipt draft form for card 244923 still displayed the identity field
+without a required mark, with email needed only for mail delivery. No invoice
+was issued or sent. This affects Payper's manual UI and other integrations globally;
 identified POS cash, identified Pelecard, and order issuance still require
 verified billing data in this application's own validation.
 
@@ -47,9 +49,9 @@ first explicitly approved real issuance before broader activation.
    Production deployment `dpl_56oZYDmf6QgU7k62QJWBpXviynW4` has no Git SHA
    in its deployment metadata, so compare its source changes with this base;
    do not assume `44e9f72` is the exact live source.
-2. Confirm backup and ask separately to uncheck only Payper's **חייב מספר
-   ח״פ/ת״ז לקוח בעת הפקת חשבוניות**. Do not change any other Payper setting.
-   Verify that an identified document can still carry a supplied ID and mail.
+2. Confirm backup and retain the observed Payper setting. Do not change any
+   other Payper setting. Verify that an identified document can still carry a
+   supplied ID and mail.
 3. Deploy the approved candidate with `PAYPER_WALKIN_ENABLED`,
    `PAYPER_WALKIN_CASH_ENABLED`, `PAYPER_WALKIN_CASH_WRAPPER_ENABLED`,
    `PAYPER_WALKIN_CASH_DIRECT_ENABLED`, `PAYPER_WALKIN_CARD_ENABLED`, and
