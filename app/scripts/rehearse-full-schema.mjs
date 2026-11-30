@@ -1203,7 +1203,10 @@ try {
   try {
     const walkinKey = '00000000-0000-4000-8000-000000007777';
     const walkinCardKey = '00000000-0000-4000-8000-000000007778';
-    const lines = JSON.stringify([{kind:'service',id:activity,qty:1}]);
+    const walkinProduct = '00000000-0000-4000-8000-000000007776';
+    await db.query(`INSERT INTO public.products(id,name,price,site)
+      VALUES($1,'Walk-in test product',1000,'עכו')`,[walkinProduct]);
+    const lines = JSON.stringify([{kind:'product',id:walkinProduct,qty:1}]);
     const customersBefore=(await db.query('SELECT count(*)::int AS count FROM public.customers')).rows[0].count;
     await db.exec('SAVEPOINT walkin_disabled');
     let disabled = false;

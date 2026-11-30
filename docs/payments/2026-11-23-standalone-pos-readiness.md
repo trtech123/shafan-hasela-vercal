@@ -1,5 +1,43 @@
 # Standalone POS release and historical attempt audit
 
+## 30 November 2026 verified interruption and newer Production source
+
+The operator's EFS audit `standalone-pos-interrupted-poststate-20261129T235504Z.txt`
+was read in full. Its single read-only row at 23:55:17 UTC reports both 007/008
+functions, site columns and migration triggers absent; instructor and Rivhit
+guards present; 35 orders, 43 sales, 30 payments, 11 Payper documents, 16
+historical exceptions, zero unresolved physical intents and zero timestamped
+financial rows after the 29 November backup start. The transaction ended with
+`ROLLBACK` because the audit itself used a read-only transaction. Thus the
+interrupted attempt left no committed POS migration in the checked schema.
+
+The Vercel Production alias subsequently resolved to READY deployment
+`dpl_H9dqchmPYydbchm6Lt1vB9KxkoPg`, source
+`44e9f72bd767c958fbcf75167cf830e93e6ea6ad` from the separate walk-in
+workstream. The isolated POS candidate merges that exact commit on top of the
+physical-collection role guard. It preserves the new document visibility and
+walk-in code while retaining the checkout request key until an explicit new
+sale. Migration `202611290003_pos_walkin_payper_direct.sql` is a separate,
+default-disabled feature and is **not** part of the approved 007/008 release.
+The combined 124-migration local schema rehearsal applies that migration
+before the atomic 007/008 bundle, demonstrating compatibility if it is already
+present. Its synthetic walk-in product must have a verified product site;
+activity-only walk-in sales remain outside the 007/008 verified-site scope.
+
+The PowerShell 5.1 NOTICE regression fixture passes. The reviewed 007/008
+source SHA-256 values still match the apply script's pins. The corrected
+runner repeats all Production preconditions inside one transaction and stops
+on a nonzero `psql` exit code with `ON_ERROR_STOP=1`. No second Production
+migration or application deployment has occurred in this workstream.
+
+On this merged candidate, the complete release suite passed: 11 real Chromium
+signature/PDF tests and 1,483 other Vitest tests across 199 files. Lint and
+build passed. The atomic 124-migration full-schema rehearsal passed with 97
+tables, 357 functions, 150 RLS policies, 157 triggers, 1,412 validated
+constraints and zero unvalidated constraints. The only rehearsal adjustment
+was to use a synthetic active product with a verified `עכו` site for the
+separately disabled walk-in case, matching 008's product-only site rule.
+
 ## 30 November 2026 interrupted Production attempt
 
 The first atomic 007/008 attempt stopped in Windows PowerShell 5.1 after a
