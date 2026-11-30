@@ -23,21 +23,12 @@ const groups = new Map(rows.map(match => {
 if (groups.size !== 6 || expectedCodes.some(code => !groups.has(code)))
   throw new Error('accountant_reference_codes_invalid');
 
-const pending = new Map([['פודטראק', 107], ['שטח', 116]]);
 const accepted = new Map([['עכו', 102], ['טבריה', 103],
-  ['נוף הגליל', 118], ['קפה אקסטרים', 117]]);
-for (const arg of process.argv.slice(2)) {
-  const match = /^--approve-site=(.+)$/.exec(arg);
-  if (!match || !pending.has(match[1]) || accepted.has(match[1]))
-    throw new Error('site_approval_argument_invalid');
-  accepted.set(match[1], pending.get(match[1]));
-}
+  ['נוף הגליל', 118], ['קפה אקסטרים', 117],
+  ['פודטראק', 107], ['ויה פרטה', 116]]);
+if (process.argv.length !== 2) throw new Error('site_approval_argument_invalid');
 const sql = ['-- PRIVATE APPROVAL PACKAGE. Apply only after the site decisions and release approval.',
   'BEGIN;'];
-for (const [site, code] of accepted) {
-  if (pending.has(site)) sql.push(`UPDATE public.rivhit_accounting_site_groups SET approved=true
-    WHERE site='${site}' AND accountant_sort_code=${code} AND approved=false;`);
-}
 const mappings = [];
 const syntheticSource = {
   id: '00000000-0000-4000-8000-000000000001',
@@ -70,5 +61,5 @@ await writeFile(join(privateDir, 'daily-mappings-activation.sql'),
 await writeFile(join(privateDir, 'daily-mappings-worker.json'),
   `${JSON.stringify(mappings)}\n`, { flag: 'w', mode: 0o600 });
 console.log(JSON.stringify({ approvedSites: accepted.size,
-  pendingSites: [...pending.keys()].filter(site => !accepted.has(site)).length,
+  pendingSites: 0,
   mappingRows: mappings.length, privateOutput: true }));
