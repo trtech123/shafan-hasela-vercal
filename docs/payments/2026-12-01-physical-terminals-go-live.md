@@ -18,6 +18,10 @@ and worker dispatch enforce the allowlist. A controlled test can set
 and amount scope. Do not set either new variable until Pelecard confirms the
 shop-to-device mapping and a separate active cash register is assigned. The
 default preserves CT20/004 behavior.
+The cashier keeps the existing automatic selection when one device is active;
+with multiple approved CT20 assignments, the POS requires an explicit
+workstation choice before the payment action. An unavailable saved choice
+cannot silently route a charge to a different terminal.
 
 The separate standalone route is now prepared behind
 `PELECARD_PHYSICAL_POS_ENABLED=false` and the existing

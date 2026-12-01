@@ -64,6 +64,9 @@ export default function PaymentScreen({
   physicalTerminalEnabled = false,
   physicalTerminalSelectable = physicalTerminalEnabled,
   physicalTerminalBusy = false,
+  physicalDevices = [],
+  physicalWorkstation = '',
+  onPhysicalWorkstationChange = () => {},
   physicalTerminalState = null,
   physicalDeviceName = '',
   onPhysicalStatusCheck = () => {},
@@ -100,7 +103,8 @@ export default function PaymentScreen({
     (generalSelected && !walkinCashEnabled))) ||
     (selectedMethod === CHECK_METHOD && !noncardEnabled.check) ||
     (selectedMethod === SPLIT_METHOD && !noncardEnabled.cash) ||
-    (selectedMethod === 'physical' && !physicalTerminalEnabled) ||
+    (selectedMethod === 'physical' && (!physicalTerminalEnabled ||
+      (physicalDevices.length > 1 && !physicalWorkstation))) ||
     (generalSelected && selectedMethod !== CASH_METHOD &&
       !(selectedMethod === 'digital' && walkinCardEnabled)) ||
     (!generalSelected && ['digital', 'physical'].includes(selectedMethod) && !identifiedBillingValid) ||
@@ -132,7 +136,8 @@ export default function PaymentScreen({
       return onPelecard(generalSelected ? { kind: 'walkin' } : checkBilling);
     }
     if (selectedMethod === 'physical') {
-      if (generalSelected || !physicalTerminalEnabled || !identifiedBillingValid) return;
+      if (generalSelected || !physicalTerminalEnabled || !identifiedBillingValid ||
+        (physicalDevices.length > 1 && !physicalWorkstation)) return;
       return onPhysicalTerminal(checkBilling);
     }
     if (generalSelected && selectedMethod !== CASH_METHOD) return;
@@ -488,6 +493,17 @@ export default function PaymentScreen({
                   physicalTerminalSelectable ? 'תשלום במסופון ממתין להפעלה מבוקרת' : 'תשלום במסופון מושבת עד לאימות מסלול פלאקארד והפעלתו'}</small></span>
             </button>
           )}
+          {selectedMethod === 'physical' && physicalDevices.length > 1 &&
+            <label className="block rounded-xl border border-slate-200 bg-white p-3 text-slate-800">
+              מסופון לתשלום
+              <select value={physicalWorkstation}
+                onChange={event => onPhysicalWorkstationChange(event.target.value)}
+                className="mt-2 w-full rounded-lg border border-slate-300 bg-white p-3">
+                <option value="">בחרו מסופון משויך</option>
+                {physicalDevices.map(device => <option key={device.registerNumber}
+                  value={device.workstationCode}>{device.label} · {device.registerNumber}</option>)}
+              </select>
+            </label>}
           {PAYMENT_METHODS.map(method => {
             const Icon = method.icon;
             const disabled = !manualMethodsEnabled || (generalSelected && method.key !== CASH_METHOD) || isUnverifiedTender(method.key) ||

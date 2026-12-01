@@ -72,3 +72,18 @@ test('physical action stays separate from hosted checkout when explicitly enable
   expect(onDigital).not.toHaveBeenCalled();
   expect(screen.getByText('הסכום נשלח אוטומטית למסופון המשויך לקופה')).toBeInTheDocument();
 });
+
+test('multiple active CT20 devices require a workstation selection before payment', () => {
+  const onChange = vi.fn();
+  render(<PaymentScreen total={24} cartItems={[{ id: 'p1' }]} onConfirm={vi.fn()} onBack={vi.fn()}
+    physicalTerminalVisible physicalTerminalEnabled
+    physicalDevices={[{ registerNumber: '004', workstationCode: 'GENERAL', label: 'Main' },
+      { registerNumber: '005', workstationCode: 'SIDE', label: 'Side' }]}
+    onPhysicalWorkstationChange={onChange} />);
+  fireEvent.click(screen.getByRole('button', { name: /תשלום במסופון פיזי/ }));
+  expect(screen.getByRole('combobox', { name: 'מסופון לתשלום' })).toBeInTheDocument();
+  expect(screen.getByTestId('cashier-pay')).toBeDisabled();
+  fireEvent.change(screen.getByRole('combobox', { name: 'מסופון לתשלום' }),
+    { target: { value: 'SIDE' } });
+  expect(onChange).toHaveBeenCalledWith('SIDE');
+});

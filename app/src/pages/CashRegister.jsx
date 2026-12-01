@@ -12,7 +12,7 @@ import { calculateCheckoutTotals } from "@/payments/pelecardPayments";
 import { posPendingKeyForActor, startPosCheckout, posPaymentErrorMessage } from '@/payments/posPayments';
 import { standaloneCheckoutRequestKey, standalonePendingKeyForActor } from '@/payments/standaloneCheckout';
 import { validOrderId } from '@/payments/orderPayments';
-import { getPhysicalAvailability, startDirectPhysical, startHostedPhysical } from '@/payments/physical/client';
+import { getPhysicalAvailability, requestPhysicalPayment, startDirectPhysical, startHostedPhysical } from '@/payments/physical/client';
 import { buildStandaloneCheckout } from "@/payments/standaloneCart";
 import { verifiedStandaloneSite } from "@/payments/standaloneSite";
 import { useAuth } from "@/lib/AuthContext";
@@ -62,6 +62,9 @@ export default function CashRegister() {
   const physicalCheckoutId = useRef(null);
   const [physicalBusy, setPhysicalBusy] = useState(false);
   const [physicalAvailability, setPhysicalAvailability] = useState(null);
+  const [physicalDevices, setPhysicalDevices] = useState([]);
+  const [physicalWorkstation, setPhysicalWorkstation] = useState(() =>
+    localStorage.getItem('pelecard.physicalWorkstation.v1') || '');
   const manualSaleSubmitted = useRef(false);
   const checkRequestKey = useRef(null);
   const [manualSaleSaving, setManualSaleSaving] = useState(false);
@@ -82,6 +85,18 @@ export default function CashRegister() {
       .catch(() => { if (active) setPhysicalAvailability(null); });
     return () => { active = false; };
   }, [collectionOrderId, screen, canPayPhysical, physicalFlag, standalonePhysicalGate]);
+
+  useEffect(() => {
+    if (collectionOrderId || screen !== 'payment' || !physicalReady) return;
+    let active = true;
+    requestPhysicalPayment(supabase, { action: 'devices' }).then(devices => {
+      if (!active) return;
+      setPhysicalDevices(devices);
+      setPhysicalWorkstation(current => devices.some(device => device.workstationCode === current)
+        ? current : devices.length === 1 ? devices[0].workstationCode : '');
+    }).catch(() => { if (active) setPhysicalDevices([]); });
+    return () => { active = false; };
+  }, [collectionOrderId, screen, physicalReady]);
 
   useEffect(() => {
     if (collectionOrderId || screen !== 'payment' || !canPayOrder || !supabase.functions?.invoke) return;
@@ -350,7 +365,7 @@ export default function CashRegister() {
     setPhysicalBusy(true);
     try {
       const result = await (direct ? startDirectPhysical : startHostedPhysical)(supabase, { requestKey, cart, billing,
-        workstationCode: localStorage.getItem('pelecard.physicalWorkstation.v1') || null });
+        workstationCode: physicalWorkstation || null });
       if (direct || result.state !== 'pending' || !result.redirectUrl)
         navigate('/payment/physical', { state: { checkoutId: requestKey, cart } });
     } catch (reason) {
@@ -422,6 +437,13 @@ export default function CashRegister() {
           ? 'לסל זה אין מתחם מאומת בקטלוג. התשלום חסום עד לשיוך הפריטים.' : '')}
         onPhysicalTerminal={handlePhysicalStart}
         physicalTerminalBusy={physicalBusy}
+        physicalDevices={physicalDevices}
+        physicalWorkstation={physicalWorkstation}
+        onPhysicalWorkstationChange={value => {
+          setPhysicalWorkstation(value);
+          if (value) localStorage.setItem('pelecard.physicalWorkstation.v1', value);
+          else localStorage.removeItem('pelecard.physicalWorkstation.v1');
+        }}
         physicalTerminalVisible={Boolean(standalonePhysicalGate && physicalFlag && physicalAllowed)}
         physicalTerminalSelectable={Boolean(standalonePhysicalGate && physicalFlag && physicalAllowed &&
           canPayPhysical && canHostedCart && !linkedOrder?.id && !physicalBusy)}
