@@ -40,7 +40,6 @@ export default function PhysicalPayment() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const allowed = ['admin', 'קופאי', 'cashier'].includes(user?.role);
-  const isAdmin = user?.role === 'admin';
 
   useEffect(() => {
     if (!allowed || !orderMode || !uuid.test(orderId)) return;
@@ -96,8 +95,7 @@ export default function PhysicalPayment() {
   const validOrderAmount = orderMode && orderView && !orderView.unresolvedPayment &&
     Number.isSafeInteger(orderAmountMinor) && orderAmountMinor > 0 &&
     Math.abs(Number(orderAmount) * 100 - orderAmountMinor) < 0.00001 &&
-    orderAmountMinor <= orderView.balanceMinor &&
-    (isAdmin || orderAmountMinor === orderView.balanceMinor);
+    orderAmountMinor === orderView.balanceMinor;
   const prepare = async () => {
     if (busy || view || !selected || (orderMode ? !validOrderAmount :
       (!cart?.lines?.length || billingReviewIssues(billing).length))) return;
@@ -210,7 +208,7 @@ export default function PhysicalPayment() {
       </select></label>
       {orderMode ? <label className="block">סכום לגבייה (₪)<input className="mt-1 w-full rounded border p-2"
         type="number" min="0.01" max={orderView ? (orderView.balanceMinor / 100).toFixed(2) : undefined}
-        step="0.01" value={orderAmount} disabled={!isAdmin || !orderView}
+        step="0.01" value={orderAmount} disabled
         onChange={event => setOrderAmount(event.target.value)} /></label> : <>
       <label className="block">סוג לקוח<select className="mt-1 w-full rounded border p-2" value={billing.kind}
         onChange={update('kind')}><option value="person">יחיד</option><option value="organization">חברה</option></select></label>

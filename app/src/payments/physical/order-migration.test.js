@@ -3,6 +3,22 @@ import { describe, expect, test } from 'vitest';
 
 const migration = readFileSync(new URL('../../../../supabase/migrations/202611150002_physical_order_collection.sql', import.meta.url), 'utf8');
 const compatibility = readFileSync(new URL('../../../../supabase/migrations/202611150003_physical_order_collection_compat.sql', import.meta.url), 'utf8');
+const fullBalance = readFileSync(new URL('../../../../supabase/migrations/202612010001_ct20_order_full_balance.sql', import.meta.url), 'utf8');
+
+describe('CT20 existing-order full-balance guard', () => {
+  test('rechecks the locked live order and ledger balance for every actor', () => {
+    expect(fullBalance).toMatch(/FROM public\.orders WHERE id=p_order_id FOR UPDATE/);
+    expect(fullBalance).toMatch(/paid:=paid\+legacy_paid; balance:=o\.total_price-paid/);
+    expect(fullBalance).toMatch(/IF balance<=0 OR amount<>balance/);
+    expect(fullBalance).not.toMatch(/role::text<>'admin'|role::text='cashier'/);
+  });
+  test('keeps request-key recovery and restricts the change to order reservation', () => {
+    expect(fullBalance).toMatch(/IF FOUND THEN[\s\S]*?physical_request_conflict[\s\S]*?RETURN jsonb_build_object/);
+    expect(fullBalance).toMatch(/CREATE OR REPLACE FUNCTION public\.reserve_physical_order_payment/);
+    expect(fullBalance).not.toMatch(/CREATE OR REPLACE FUNCTION public\.reserve_physical_payment/);
+    expect(fullBalance).not.toMatch(/UPDATE public\.(orders|payment_transactions|sales)/);
+  });
+});
 
 describe('physical order collection migration contract', () => {
   test('locks the saved order and checks its ledger balance before J4 reservation', () => {
