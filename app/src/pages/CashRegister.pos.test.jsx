@@ -20,7 +20,8 @@ vi.mock('@/components/cashregister/ReceiptScreen',()=>({default:()=>null}));
 vi.mock('sonner',()=>({toast:{error:vi.fn()}}));
 vi.mock('@/payments/posPayments',async importOriginal=>({...(await importOriginal()),startPosCheckout:(...args)=>state.start(...args)}));
 vi.mock('@/payments/physical/client',()=>({startHostedPhysical:(...args)=>state.physical(...args),
-  startDirectPhysical:(...args)=>state.direct(...args),getPhysicalAvailability:(...args)=>state.availability(...args)}));
+  startDirectPhysical:(...args)=>state.direct(...args),getPhysicalAvailability:(...args)=>state.availability(...args),
+  requestPhysicalPayment:vi.fn(async()=>[])}));
 import CashRegister from './CashRegister';
 
 async function addVerifiedProduct(){
