@@ -19,7 +19,7 @@ export function createRivhitJournalCron(env, fetchImpl = fetch) {
     }
     if (env.RIVHIT_JOURNAL_CRON_ENABLED !== 'true')
       return json({ error: 'journal_cron_disabled' }, 503);
-    const jwt = env.SUPABASE_EDGE_SERVICE_ROLE_JWT;
+    const serviceKey = env.SUPABASE_EDGE_SERVICE_ROLE_KEY ?? env.SUPABASE_EDGE_SERVICE_ROLE_JWT;
     let url;
     try {
       url = new URL(env.SUPABASE_URL ?? env.VITE_SUPABASE_URL);
@@ -27,11 +27,11 @@ export function createRivhitJournalCron(env, fetchImpl = fetch) {
         || url.username || url.password || url.port || url.search || url.hash
         || url.pathname !== '/') throw new Error('invalid_url');
     } catch { return json({ error: 'journal_configuration_missing' }, 503); }
-    if (!jwt || !/^eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(jwt))
+    if (!serviceKey || !(/^(?:eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|sb_secret_[A-Za-z0-9_-]{20,})$/.test(serviceKey)))
       return json({ error: 'journal_configuration_missing' }, 503);
     try {
       const response = await fetchImpl(new URL('/functions/v1/rivhit-journal-worker', url), {
-        method: 'POST', headers: { authorization: `Bearer ${jwt}`, apikey: jwt,
+        method: 'POST', headers: { authorization: `Bearer ${serviceKey}`, apikey: serviceKey,
           'content-type': 'application/json' },
         body: JSON.stringify({ run: 'batch' }), signal: AbortSignal.timeout(45_000),
       });

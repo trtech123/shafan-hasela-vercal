@@ -37,6 +37,28 @@ test('journal cron calls only the private Edge batch with server credentials', a
     blocked: 0, overdue: { unbatched: 0, unverified: 0 } });
 });
 
+test('journal cron accepts the current server-only Supabase secret key', async () => {
+  const serviceKey = 'sb_secret_abcdefghijklmnopqrstuvwxyz123456';
+  const handler = createRivhitJournalCron({ ...env,
+    SUPABASE_EDGE_SERVICE_ROLE_JWT: undefined,
+    SUPABASE_EDGE_SERVICE_ROLE_KEY: serviceKey,
+  }, async (_url, options) => {
+    assert.equal(options.headers.authorization, `Bearer ${serviceKey}`);
+    assert.equal(options.headers.apikey, serviceKey);
+    return new Response(JSON.stringify({ staged: 0, processed: 0, reconciled: 0,
+      blocked: 0, overdue: { unbatched: 0, unverified: 0 } }), { status: 200 });
+  });
+  assert.equal((await handler(request('Bearer test-cron-secret'))).status, 200);
+});
+
+test('journal cron rejects malformed service credentials without contacting Edge', async () => {
+  const handler = createRivhitJournalCron({ ...env,
+    SUPABASE_EDGE_SERVICE_ROLE_JWT: undefined,
+    SUPABASE_EDGE_SERVICE_ROLE_KEY: 'sb_publishable_not_a_service_key',
+  }, async () => { throw new Error('should not run'); });
+  assert.equal((await handler(request('Bearer test-cron-secret'))).status, 503);
+});
+
 test('journal cron marks prior-day unfinished work as overdue without retrying a journal', async () => {
   const handler = createRivhitJournalCron(env, async () => new Response(JSON.stringify({
     staged: 0, processed: 0, reconciled: 1, blocked: 0,
