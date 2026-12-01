@@ -11,17 +11,26 @@ export function readPhysicalConfig(env) {
   const terminal = env.PELECARD_PHYSICAL_TERMINAL;
   if (typeof terminal !== 'string' || !/^\d{10}$/.test(terminal))
     throw new Error('physical_terminal_required');
+  // Additional CT20 shops require an explicit, reviewed assignment. N86/003
+  // remains blocked until Pelecard confirms its separate device contract.
+  const allowedRegisters = (env.PELECARD_PHYSICAL_CT20_REGISTERS ?? '004').split(',');
+  if (!allowedRegisters.length || allowedRegisters.some(value =>
+    !/^(004|005|006)$/.test(value) || allowedRegisters.indexOf(value) !== allowedRegisters.lastIndexOf(value)) ||
+    !allowedRegisters.includes('004'))
+    throw new Error('physical_ct20_registers_invalid');
   // Appendix D documents the PINPAD J4 request. Financial dispatch has a
   // second gate so device readiness cannot authorize a charge by itself.
   const dispatchEnabled = env.PELECARD_PHYSICAL_DISPATCH_ENABLED === 'true';
   const payperEnabled = env.PELECARD_PHYSICAL_DIRECT_PAYPER_ENABLED === 'true';
   const acceptanceOrderId = env.PELECARD_PHYSICAL_ACCEPTANCE_ORDER_ID ?? null;
   const acceptanceAmountRaw = env.PELECARD_PHYSICAL_ACCEPTANCE_AMOUNT_MINOR ?? null;
+  const acceptanceRegister = env.PELECARD_PHYSICAL_ACCEPTANCE_REGISTER ?? '004';
   const acceptanceAmountMinor = Number(acceptanceAmountRaw);
   if ((acceptanceOrderId !== null || acceptanceAmountRaw !== null) &&
     (terminal !== '2814926015' || !uuid.test(acceptanceOrderId ?? '') ||
       typeof acceptanceAmountRaw !== 'string' || !/^[1-9][0-9]*$/.test(acceptanceAmountRaw) ||
-      !Number.isSafeInteger(acceptanceAmountMinor) || acceptanceAmountMinor > 2_147_483_647))
+    !Number.isSafeInteger(acceptanceAmountMinor) || acceptanceAmountMinor > 2_147_483_647 ||
+    !allowedRegisters.includes(acceptanceRegister)))
     throw new Error('physical_acceptance_scope_invalid');
   const hostedEnabled = env.PELECARD_PHYSICAL_HOSTED_ENABLED === 'true';
   const hostedInitEnabled = hostedEnabled &&
@@ -46,7 +55,8 @@ export function readPhysicalConfig(env) {
     throw new Error('physical_worker_duration_required');
   return { enabled: true, dispatchEnabled, payperEnabled, hostedEnabled, hostedInitEnabled,
     hostedUrls, terminalNumber: terminal, user, password, workerMaxMs,
-    acceptanceOrderId, acceptanceAmountMinor: acceptanceOrderId ? acceptanceAmountMinor : null };
+    acceptanceOrderId, acceptanceAmountMinor: acceptanceOrderId ? acceptanceAmountMinor : null,
+    allowedRegisters, acceptanceRegister };
 }
 
 export const physicalMerchantPrefix = PHYSICAL_MERCHANT_PREFIX;

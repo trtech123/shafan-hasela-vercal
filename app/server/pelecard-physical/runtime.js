@@ -35,13 +35,17 @@ export function createPhysicalRuntime(env, overrides = {}) {
     payperEnabled: config.payperEnabled,
     acceptanceOrderId: config.acceptanceOrderId,
     acceptanceAmountMinor: config.acceptanceAmountMinor,
+    acceptanceRegister: config.acceptanceRegister,
+    allowedRegisters: config.allowedRegisters,
     cloudWorkerEnabled, enqueueDirect,
     merchantTerminal: config.terminalNumber });
   return {
     enabled: config.enabled, dispatchEnabled: config.dispatchEnabled,
     payperEnabled: config.payperEnabled, cloudWorkerEnabled, directUiEnabled, posEnabled, enqueueDirect,
     acceptanceOrderId: config.acceptanceOrderId,
+    allowedRegisters: config.allowedRegisters,
     acceptanceAmountMinor: config.acceptanceAmountMinor,
+    acceptanceRegister: config.acceptanceRegister,
     hostedEnabled: config.hostedEnabled, hostedInitEnabled: config.hostedInitEnabled,
     workerMaxMs: config.workerMaxMs, database, repository, workflow,
     async authenticate(token) {

@@ -39,3 +39,13 @@ test('queue rejects malformed or hosted messages without loading a financial wor
   runtime.payperEnabled = false;
   await assert.rejects(processDirectQueueMessage({ paymentId: id }, runtime));
 });
+test('queue refuses an unapproved shop even if a crafted intent reaches it', async () => {
+  let sends = 0;
+  const runtime = { enabled: true, dispatchEnabled: true, payperEnabled: true,
+    workerMaxMs: 360_000, allowedRegisters: ['004', '005'],
+    repository: { status: async () => ({ id, route: 'direct', state: 'reserved', register: '006' }) },
+    workflow: { dispatch: async () => { sends++; } } };
+  await assert.rejects(processDirectQueueMessage({ paymentId: id }, runtime),
+    /physical_queue_intent_invalid/);
+  assert.equal(sends, 0);
+});

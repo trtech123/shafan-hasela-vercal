@@ -9,7 +9,8 @@ export async function processDirectQueueMessage(message, runtime) {
     !Number.isSafeInteger(runtime.workerMaxMs) || runtime.workerMaxMs < 330_000)
     throw new Error('physical_queue_unavailable');
   const intent = await runtime.repository.status(paymentId);
-  if (!intent || intent.route !== 'direct' || intent.register !== '004')
+  if (!intent || intent.route !== 'direct' ||
+    !(runtime.allowedRegisters ?? ['004']).includes(intent.register))
     throw new Error('physical_queue_intent_invalid');
   if (intent.state === 'reserved')
     return runPhysicalIntent({ workflow: runtime.workflow, intentId: paymentId,

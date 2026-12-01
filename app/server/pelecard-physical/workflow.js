@@ -109,7 +109,11 @@ export function createPhysicalWorkflow(deps) {
       if (!workstationId || !requestKey || !orderId || !validAmount(amountMinor))
         throw new Error('physical_request_invalid');
       const register = await deps.registerForWorkstation(workstationId);
-      if (!PHYSICAL_REGISTERS.includes(register)) throw new Error('physical_register_unassigned');
+      if (!PHYSICAL_REGISTERS.includes(register) ||
+        (deps.allowedRegisters && !deps.allowedRegisters.includes(register)))
+        throw new Error('physical_register_unassigned');
+      if (deps.acceptanceOrderId && register !== (deps.acceptanceRegister ?? '004'))
+        throw new Error('physical_acceptance_scope_invalid');
       const intent = await deps.reserveOrder({ actorId, actorRole, workstationId,
         requestKey, register, orderId, amountMinor });
       if (intent.register !== register || intent.amountMinor !== amountMinor || intent.orderId !== orderId)
@@ -123,7 +127,9 @@ export function createPhysicalWorkflow(deps) {
         throw new Error('physical_terminal_required');
       if (!workstationId || !requestKey || !cart) throw new Error('physical_request_invalid');
       const register = await deps.registerForWorkstation(workstationId);
-      if (!PHYSICAL_REGISTERS.includes(register)) throw new Error('physical_register_unassigned');
+      if (!PHYSICAL_REGISTERS.includes(register) ||
+        (deps.allowedRegisters && !deps.allowedRegisters.includes(register)))
+        throw new Error('physical_register_unassigned');
       const calculated = await deps.calculateCart(cart, actorRole);
       if (!validAmount(calculated?.amountMinor) || !Array.isArray(calculated.items) || !calculated.items.length)
         throw new Error('physical_cart_invalid');
@@ -146,9 +152,11 @@ export function createPhysicalWorkflow(deps) {
       const intent = await deps.status(intentId);
       if (!intent) throw new Error('physical_intent_missing');
       if (intent.route === 'hosted') throw new Error('physical_direct_route_required');
-      if (!PHYSICAL_REGISTERS.includes(intent.register) || !validAmount(intent.amountMinor))
+      if (!PHYSICAL_REGISTERS.includes(intent.register) ||
+        (deps.allowedRegisters && !deps.allowedRegisters.includes(intent.register)) ||
+        !validAmount(intent.amountMinor))
         throw new Error('physical_intent_invalid');
-      if (deps.acceptanceOrderId && (intent.register !== '004' ||
+      if (deps.acceptanceOrderId && (intent.register !== (deps.acceptanceRegister ?? '004') ||
         intent.amountMinor !== deps.acceptanceAmountMinor ||
         await deps.orderForIntent(intent.id) !== deps.acceptanceOrderId))
         throw new Error('physical_acceptance_scope_invalid');

@@ -81,17 +81,17 @@ export async function startDirectPhysical(client, { requestKey, orderId = null,
   amountMinor = null, cart = null, billing = null, workstationCode = null,
   fetcher = fetch }) {
   const devices = await requestPhysicalPayment(client, { action: 'devices' }, fetcher);
-  const eligible = devices.filter(row => row.registerNumber === '004');
+  const eligible = devices.filter(row => row.model === 'CT20');
   const selected = workstationCode
     ? eligible.find(row => row.workstationCode === workstationCode)
     : eligible.length === 1 ? eligible[0] : null;
-  if (!selected) throw new Error('physical_register_004_unavailable');
+  if (!selected) throw new Error('physical_register_unavailable');
   const prepared = await requestPhysicalPayment(client, orderId
     ? { action: 'prepareOrder', requestKey, workstationCode: selected.workstationCode,
       orderId, amountMinor }
     : { action: 'prepare', requestKey, workstationCode: selected.workstationCode,
       cart, billing }, fetcher);
-  if (prepared.registerNumber !== '004' ||
+  if (prepared.registerNumber !== selected.registerNumber ||
     (orderId && prepared.amountMinor !== amountMinor)) throw new Error('physical_amount_changed');
   if (prepared.state !== 'reserved') return prepared;
   const queued = await requestPhysicalPayment(client,

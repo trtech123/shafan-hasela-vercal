@@ -185,6 +185,53 @@ test('staff can list enabled workstation assignments without credentials', async
   assert.deepEqual(await response.json(), [{ registerNumber: '004', workstationCode: 'FRONT_DESK', label: 'CT20 front', model: 'CT20' }]);
 });
 
+test('unapproved CT20 and N86 assignments cannot reserve or enqueue through direct HTTP', async () => {
+  const s = setup();
+  s.deps.directUiEnabled = true;
+  s.deps.dispatchEnabled = true;
+  s.deps.payperEnabled = true;
+  s.deps.cloudWorkerEnabled = true;
+  s.deps.workerMaxMs = 360_000;
+  s.deps.repository.listDevices = async () => [
+    { registerNumber: '004', workstationCode: 'FRONT_DESK', model: 'CT20', label: 'Front' },
+    { registerNumber: '005', workstationCode: 'SIDE', model: 'CT20', label: 'Side' },
+    { registerNumber: '003', workstationCode: 'MOBILE', model: 'N86', label: 'Mobile' },
+  ];
+  const handler = createPhysicalHttpHandler(s.deps);
+  assert.deepEqual((await (await handler(s.request({ action: 'devices' }))).json())
+    .map(device => device.registerNumber), ['004']);
+  assert.equal((await handler(s.request({ action: 'prepareOrder', requestKey,
+    workstationCode: 'SIDE', orderId: paymentId, amountMinor: 2400 }))).status, 503);
+  assert.deepEqual(s.calls, []);
+  s.deps.allowedRegisters = ['004', '005'];
+  const approved = createPhysicalHttpHandler(s.deps);
+  assert.deepEqual((await (await approved(s.request({ action: 'devices' }))).json())
+    .map(device => device.registerNumber), ['004', '005']);
+  assert.equal((await approved(s.request({ action: 'prepareOrder', requestKey,
+    workstationCode: 'MOBILE', orderId: paymentId, amountMinor: 2400 }))).status, 503);
+  assert.equal((await approved(s.request({ action: 'prepareOrder', requestKey,
+    workstationCode: 'SIDE', orderId: paymentId, amountMinor: 2400 }))).status, 201);
+  assert.equal(s.calls.length, 1);
+});
+test('controlled acceptance exposes only its selected CT20 register', async () => {
+  const s = setup();
+  s.deps.directUiEnabled = true;
+  s.deps.allowedRegisters = ['004', '005'];
+  s.deps.acceptanceOrderId = paymentId;
+  s.deps.acceptanceAmountMinor = 100;
+  s.deps.acceptanceRegister = '005';
+  s.deps.repository.listDevices = async () => [
+    { registerNumber: '004', workstationCode: 'FRONT_DESK', model: 'CT20', label: 'Front' },
+    { registerNumber: '005', workstationCode: 'SIDE', model: 'CT20', label: 'Side' },
+  ];
+  const handler = createPhysicalHttpHandler(s.deps);
+  assert.deepEqual((await (await handler(s.request({ action: 'devices' }))).json())
+    .map(device => device.registerNumber), ['005']);
+  assert.equal((await handler(s.request({ action: 'prepareOrder', requestKey,
+    workstationCode: 'FRONT_DESK', orderId: paymentId, amountMinor: 100 }))).status, 503);
+  assert.deepEqual(s.calls, []);
+});
+
 test('direct capability is visible to collection roles and stays disabled before dispatch approval', async () => {
   const s = setup();
   const handler = createPhysicalHttpHandler(s.deps);

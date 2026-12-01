@@ -36,4 +36,19 @@ describe('physical configuration', () => {
       PELECARD_PHYSICAL_ACCEPTANCE_AMOUNT_MINOR: '1500' })).toMatchObject({
       acceptanceOrderId: orderId, acceptanceAmountMinor: 1500 });
   });
+  test('additional CT20 shops require a strict allowlist and a matching acceptance register', () => {
+    const base = { PELECARD_PHYSICAL_ENABLED: 'true', PELECARD_PHYSICAL_USER: 'user',
+      PELECARD_PHYSICAL_PASSWORD: 'pass', PELECARD_PHYSICAL_TERMINAL: '2814926015' };
+    expect(readPhysicalConfig(base).allowedRegisters).toEqual(['004']);
+    for (const invalid of ['003', '004,003', '004,005,005', '004, 005', '005'])
+      expect(() => readPhysicalConfig({ ...base, PELECARD_PHYSICAL_CT20_REGISTERS: invalid }))
+        .toThrow('physical_ct20_registers_invalid');
+    const scoped = { ...base, PELECARD_PHYSICAL_CT20_REGISTERS: '004,005',
+      PELECARD_PHYSICAL_ACCEPTANCE_ORDER_ID: '44444444-4444-4444-8444-444444444444',
+      PELECARD_PHYSICAL_ACCEPTANCE_AMOUNT_MINOR: '100' };
+    expect(() => readPhysicalConfig({ ...scoped, PELECARD_PHYSICAL_ACCEPTANCE_REGISTER: '006' }))
+      .toThrow('physical_acceptance_scope_invalid');
+    expect(readPhysicalConfig({ ...scoped, PELECARD_PHYSICAL_ACCEPTANCE_REGISTER: '005' }))
+      .toMatchObject({ allowedRegisters: ['004', '005'], acceptanceRegister: '005' });
+  });
 });

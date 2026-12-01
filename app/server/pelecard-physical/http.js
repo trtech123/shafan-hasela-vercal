@@ -7,6 +7,12 @@ const directDispatchReady = deps => deps.enabled === true && deps.dispatchEnable
 const collectionRoles = new Set(['admin', 'cashier']);
 
 export function createPhysicalHttpHandler(deps) {
+  const directRegisters = deps.allowedRegisters ?? ['004'];
+  const availableDevices = async () => (await deps.repository.listDevices()).filter(device =>
+    device.model === 'CT20' && (!deps.acceptanceOrderId ||
+      device.registerNumber === (deps.acceptanceRegister ?? '004')) &&
+    (deps.directUiEnabled === true
+      ? directRegisters.includes(device.registerNumber) : device.registerNumber === '004'));
   const withinAcceptance = (orderId, amountMinor) => !deps.acceptanceOrderId ||
     (orderId === deps.acceptanceOrderId && amountMinor === deps.acceptanceAmountMinor);
   const withHosted = saved => deps.hostedEnabled === true && deps.hostedInitEnabled === true
@@ -31,8 +37,8 @@ export function createPhysicalHttpHandler(deps) {
           (Object.keys(body).sort().join(',') === 'action,orderId' && uuid.test(body.orderId)))) {
         const direct = deps.directUiEnabled === true;
         const visible = canCollect && deps.enabled === true && (direct || deps.hostedEnabled === true);
-        const devices = visible ? await deps.repository.listDevices() : [];
-        const registerReady = devices.some(device => device.registerNumber === '004' &&
+        const devices = visible ? await availableDevices() : [];
+        const registerReady = devices.some(device =>
           device.model === 'CT20' && typeof device.workstationCode === 'string' && device.workstationCode);
         const ready = visible && registerReady &&
           (body.orderId || deps.posEnabled === true) &&
@@ -45,7 +51,7 @@ export function createPhysicalHttpHandler(deps) {
       if (!canCollect && !['status', 'verify', 'cancel'].includes(body.action))
         return json({ error: 'forbidden' }, 403);
       if (body.action === 'devices' && Object.keys(body).join(',') === 'action')
-        return json(await deps.repository.listDevices(), 200);
+        return json(await availableDevices(), 200);
       if (body.action === 'prepare') {
         if (!deps.enabled) return json({ error: 'physical_disabled' }, 503);
         if (deps.acceptanceOrderId) return json({ error: 'physical_acceptance_order_only' }, 503);
@@ -56,6 +62,8 @@ export function createPhysicalHttpHandler(deps) {
           !uuid.test(body.requestKey) || !workstation.test(body.workstationCode) ||
           !body.cart || !body.billing)
           return json({ error: 'invalid_input' }, 400);
+        if (!(await availableDevices()).some(device => device.workstationCode === body.workstationCode))
+          return json({ error: 'physical_register_unavailable' }, 503);
         await deps.workflow.start({ actorId: actor.id, actorRole: actor.role,
           workstationId: body.workstationCode, requestKey: body.requestKey,
           cart: body.cart, billing: body.billing });
@@ -74,6 +82,8 @@ export function createPhysicalHttpHandler(deps) {
           !workstation.test(body.workstationCode) || !Number.isSafeInteger(body.amountMinor) ||
           body.amountMinor < 1 || body.amountMinor > 2_147_483_647)
           return json({ error: 'invalid_input' }, 400);
+        if (!(await availableDevices()).some(device => device.workstationCode === body.workstationCode))
+          return json({ error: 'physical_register_unavailable' }, 503);
         await deps.workflow.startOrder({ actorId: actor.id, actorRole: actor.role,
           workstationId: body.workstationCode, requestKey: body.requestKey,
           orderId: body.orderId, amountMinor: body.amountMinor });
@@ -93,7 +103,7 @@ export function createPhysicalHttpHandler(deps) {
         if (deps.enabled !== true || deps.dispatchEnabled !== true || deps.payperEnabled !== true ||
           deps.cloudWorkerEnabled !== true || typeof deps.enqueueDirect !== 'function')
           return json({ error: 'physical_direct_disabled' }, 503);
-        if (saved.route !== 'direct' || saved.registerNumber !== '004')
+        if (saved.route !== 'direct' || !directRegisters.includes(saved.registerNumber))
           return json({ error: 'physical_direct_route_required' }, 409);
         if (saved.state === 'reserved') await deps.enqueueDirect(saved.paymentId);
         return json(saved, 200);
