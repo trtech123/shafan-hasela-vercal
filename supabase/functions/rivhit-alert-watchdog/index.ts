@@ -15,7 +15,18 @@ const configured = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)
   && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(sender) && !!password && !!service;
 
 const handler = createWatchdogHandler({
-  secret: env('RIVHIT_ALERT_WATCHDOG_SECRET'), now: () => new Date(),
+  now: () => new Date(),
+  async verifySecret(supplied) {
+    if (!service || supplied.length > 256) return false;
+    const { data, error } = await db.rpc('rivhit_watchdog_secret_hash');
+    if (error || typeof data !== 'string' || !/^[0-9a-f]{64}$/.test(data)) return false;
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256',
+      new TextEncoder().encode(supplied)));
+    const expected = Uint8Array.from(data.match(/../g) ?? [], value => parseInt(value, 16));
+    let difference = 0;
+    for (let i = 0; i < hash.length; i++) difference |= hash[i] ^ expected[i];
+    return difference === 0;
+  },
   async snapshot() {
     if (!configured) throw new Error('alert_configuration_missing');
     const { data, error } = await db.rpc('rivhit_monitor_snapshot');

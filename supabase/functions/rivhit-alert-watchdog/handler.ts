@@ -2,7 +2,7 @@ import { alertIncidents, alertText, type AlertSnapshot, type Incident } from
   '../_shared/rivhit-journal/alerts.ts';
 
 type Dependencies = {
-  secret: string;
+  verifySecret: (supplied: string) => Promise<boolean>;
   now: () => Date;
   snapshot: () => Promise<AlertSnapshot>;
   claim: (incident: Incident) => Promise<string | null>;
@@ -12,21 +12,11 @@ type Dependencies = {
 const json = (body: unknown, status: number) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
 });
-async function sameSecret(left: string, right: string): Promise<boolean> {
-  const enc = new TextEncoder();
-  const [a, b] = await Promise.all([left, right].map(value =>
-    crypto.subtle.digest('SHA-256', enc.encode(value))));
-  const x = new Uint8Array(a), y = new Uint8Array(b);
-  let difference = 0;
-  for (let i = 0; i < x.length; i++) difference |= x[i] ^ y[i];
-  return difference === 0;
-}
-
 export function createWatchdogHandler(deps: Dependencies) {
   return async (request: Request): Promise<Response> => {
     if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
     const supplied = request.headers.get('x-rivhit-watchdog-secret') ?? '';
-    if (!deps.secret || !supplied || !await sameSecret(supplied, deps.secret))
+    if (!supplied || !await deps.verifySecret(supplied))
       return json({ error: 'authentication_required' }, 401);
     let body: unknown;
     try { body = await request.json(); } catch { return json({ error: 'invalid_request' }, 400); }
