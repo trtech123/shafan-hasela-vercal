@@ -5,7 +5,7 @@ import { buildNoncardPayperRequest, dispatchNoncardPayper, noncardCollectionAllo
   "../_shared/payper/noncard.ts";
 import { buildWalkinInvoiceReceipt, dispatchWalkinInvoiceReceipt } from
   "../_shared/payper/walkin-direct.ts";
-import { walkinCashAllowed, walkinCashRoute } from "../_shared/payper/walkin-capability.ts";
+import { walkinCashBroadAllowed, walkinCashCollectionAllowed, walkinCashRoute } from "../_shared/payper/walkin-capability.ts";
 import { pilotCashAllowed, pilotCashRequestKey, pilotCashSaleMatches } from
   "../_shared/payper/walkin-pilot.ts";
 import { walkinWrapperOutcome } from "../_shared/payper/walkin-wrapper-outcome.ts";
@@ -40,10 +40,10 @@ Deno.serve(async request => {
     if (profileError || !profile || (body.action !== "status" && !noncardRole))
       throw new PaymentHttpError(403, "forbidden");
     const actorId = identity.user.id;
-    const canCollectWalkinCash = () => walkinCashAllowed(actorId, name => Deno.env.get(name));
+    const canCollectWalkinCash = () => walkinCashCollectionAllowed(actorId, name => Deno.env.get(name));
     const canPilotWalkinCash = () => canCollectWalkinCash() &&
       pilotCashAllowed(actorId, name => Deno.env.get(name));
-    const walkinLinkVerified = () => Deno.env.get("PAYPER_WALKIN_CUSTOMER_LINK_VERIFIED") === "true";
+    const canBroadWalkinCash = () => walkinCashBroadAllowed(name => Deno.env.get(name));
     const rpc = async (name: string, args: Record<string, unknown>) => {
       const result = await client.rpc(name, args);
       if (result.error) {
@@ -59,7 +59,7 @@ Deno.serve(async request => {
       return paymentJson({ collectionEnabled: {
         cash: noncardCollectionAllowed("cash", actorId, name => Deno.env.get(name)),
         check: noncardCollectionAllowed("check", actorId, name => Deno.env.get(name)),
-      }, walkinCashEnabled: canCollectWalkinCash() && (walkinLinkVerified() || canPilotWalkinCash()),
+      }, walkinCashEnabled: canCollectWalkinCash(),
         walkinCashPilotEnabled: canPilotWalkinCash() }, 200, cors);
     if (body.action === "status") {
       if (typeof body.orderId !== "string" || !uuid.test(body.orderId))
@@ -94,9 +94,9 @@ Deno.serve(async request => {
     if (walkin && (body.method !== "cash" || body.orderId != null ||
       Object.keys(body.billing as Record<string,unknown>).sort().join(",") !== "kind" ||
       body.documentType !== "invoice-receipt" || body.referenceDocumentId != null ||
-      !canCollectWalkinCash() || (!walkinLinkVerified() && !canPilotWalkinCash())))
+      !canCollectWalkinCash()))
       throw new PaymentHttpError(503, "walkin_disabled");
-    if (walkin && !walkinLinkVerified()) {
+    if (walkin && !canBroadWalkinCash()) {
       // The pilot cannot be widened by changing a browser cart or request key.
       const lines = body.lines as Array<Record<string, unknown>> | undefined;
       const productId = Array.isArray(lines) && lines.length === 1 ? lines[0]?.id : null;
