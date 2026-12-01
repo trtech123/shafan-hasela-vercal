@@ -41,6 +41,31 @@ async function addVerifiedProduct() {
   fireEvent.click(screen.getByRole('button', { name: /מוצר ניסיון/ }));
 }
 
+test('verified product site is selected at checkout so identified Pelecard is available', async () => {
+  state.invoke.mockResolvedValue({ data: { collectionEnabled: { cash: true, check: false } }, error: null });
+  render(<CashRegister />);
+  await addVerifiedProduct();
+  fireEvent.click(screen.getByRole('button', { name: /המשך לתשלום/ }));
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'אתר המכירה' })).toHaveValue('עכו'));
+  expect(screen.getByRole('button', { name: /פלאקארד — תשלום מאומת/ })).toBeEnabled();
+});
+
+test('cashier can select identified Pelecard but a site mismatch still blocks payment', async () => {
+  state.role = 'cashier';
+  state.invoke.mockResolvedValue({ data: { collectionEnabled: { cash: true, check: false } }, error: null });
+  render(<CashRegister />);
+  await addVerifiedProduct();
+  fireEvent.click(screen.getByRole('button', { name: /המשך לתשלום/ }));
+  const site = screen.getByRole('combobox', { name: 'אתר המכירה' });
+  await waitFor(() => expect(site).toHaveValue('עכו'));
+  const pelecard = screen.getByRole('button', { name: /פלאקארד — תשלום מאומת/ });
+  expect(pelecard).toBeEnabled();
+  fireEvent.change(site, { target: { value: 'פודטראק' } });
+  expect(pelecard).toBeDisabled();
+  expect(pelecard).toHaveTextContent('מוצרי הסל משויכים לעכו');
+  expect(state.invoke.mock.calls.filter(([name]) => name === 'pelecard-pos-payment')).toHaveLength(0);
+});
+
 test('standalone CT20 stays hidden until its own site and workstation release gate is enabled', async () => {
   vi.stubEnv('VITE_PELECARD_PHYSICAL_ENABLED', 'true');
   vi.stubEnv('VITE_PELECARD_PHYSICAL_DIRECT_ENABLED', 'true');

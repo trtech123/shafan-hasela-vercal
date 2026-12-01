@@ -172,6 +172,11 @@ export default function CashRegister() {
   const { subtotal, discountAmount, total } = checkoutTotals;
   const discountValid = checkoutTotals.valid;
   const standaloneSite = verifiedStandaloneSite(cartItems);
+  useEffect(() => {
+    if (screen === 'payment' && !collectionOrderId && !accountingSite && standaloneSite) {
+      setAccountingSite(standaloneSite);
+    }
+  }, [screen, collectionOrderId, accountingSite, standaloneSite]);
   let hostedPreview=null;
   try{
     hostedPreview=buildStandaloneCheckout(cartItems.map(item=>({kind:item.kind,id:item.id,qty:item.qty})),
@@ -421,6 +426,8 @@ export default function CashRegister() {
         pelecardEnabled={canPayOrder && (Boolean(linkedOrder?.id)||canHostedCart)}
         pelecardHint={linkedOrder?.id?'מעבר לתשלום ההזמנה השמורה; הסכום לפי ההזמנה':
           canHostedCart?`מתחם ${standaloneSite}; מחירי הקטלוג והסכום יאומתו בשרת לפני מעבר לפלאקארד`:
+          standaloneSite && !accountingSite?'בחרו אתר מכירה תואם למוצרי הסל כדי להפעיל תשלום באשראי':
+          standaloneSite && accountingSite !== standaloneSite?`מוצרי הסל משויכים ל${standaloneSite}, אך אתר המכירה שנבחר הוא ${accountingSite}. בחרו אתר תואם או החליפו מוצר.`:
           'תשלום פלאקארד דורש מחיר קטלוג קבוע וללא שינוי ידני; הנחה מחייבת מנהל'}
         onBack={() => { setPaymentError(''); setScreen("menu"); }}
       />
