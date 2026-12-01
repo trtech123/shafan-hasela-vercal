@@ -7,14 +7,16 @@ describe("walk-in Payper read-only preflight", () => {
       expect(_url).toBe("https://app.payper.co.il/api/get_customer_details");
       expect(options.method).toBe("POST");
       expect(JSON.parse(String(options.body))).toEqual({ api_user: "existing-user", system_id: "244923" });
-      return new Response(JSON.stringify({ customer_system_id: 244923, name: "לקוחות מזדמנים" }), { status: 200 });
+      return new Response(JSON.stringify({ result: "200", customer_system_id: "244923",
+        name: "לקוחות מזדמנים" }), { status: 200 });
     });
     expect(await checkWalkinCustomer({ apiKey: "existing-key", apiUser: "existing-user" },
       fetcher as typeof fetch)).toEqual({ reachable: true, customerMatched: true });
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
   test("fails closed on a different card, missing credentials or provider error", async () => {
-    const wrong = vi.fn(async () => new Response(JSON.stringify({ customer_system_id: 1 }), { status: 200 }));
+    const wrong = vi.fn(async () => new Response(JSON.stringify({ result: "200",
+      customer_system_id: "1" }), { status: 200 }));
     const error = vi.fn(async () => new Response("Unauthorized", { status: 401 }));
     expect(await checkWalkinCustomer({ apiKey: "key", apiUser: "user" }, wrong as typeof fetch))
       .toEqual({ reachable: true, customerMatched: false });

@@ -13,7 +13,8 @@ export async function checkWalkinCustomer(config: { apiKey: string; apiUser: str
     const raw = await response.text();
     if (!response.ok || raw.length > 16_384) return { reachable: false, customerMatched: false };
     const body = JSON.parse(raw) as Record<string, unknown>;
-    return { reachable: true, customerMatched: String(body.customer_system_id) === "244923" };
+    return { reachable: true, customerMatched: String(body.result) === "200" &&
+      String(body.customer_system_id) === "244923" };
   } catch {
     return { reachable: false, customerMatched: false };
   }
