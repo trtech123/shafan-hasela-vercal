@@ -50,6 +50,18 @@ describe("walk-in cash server gate", () => {
     expect(enabled(noActor)).toBe(false);
     expect(enabled({ ...ready, PAYPER_WALKIN_TEST_ACTOR_ID: "admin1" })).toBe(false);
   });
+  test("verified direct route admits another authorized cashier without a pilot actor", () => {
+    const config = { ...ready, PAYPER_WALKIN_CUSTOMER_LINK_VERIFIED: "true" };
+    delete config.PAYPER_WALKIN_TEST_ACTOR_ID;
+    expect(walkinCashRoute("22222222-2222-4222-8222-222222222222",
+      name => config[name])).toBe("direct");
+  });
+  test("verified route never broadens the unproven wrapper", () => {
+    const config = { ...ready, PAYPER_WALKIN_CUSTOMER_LINK_VERIFIED: "true",
+      PAYPER_WALKIN_CASH_DIRECT_ENABLED: "false", PAYPER_WALKIN_CASH_WRAPPER_ENABLED: "true" };
+    expect(walkinCashRoute("22222222-2222-4222-8222-222222222222",
+      name => config[name])).toBe(null);
+  });
   test("pilot actor restriction does not block identified cash collection", () => {
     const config = { ...ready, PAYPER_WALKIN_TEST_ACTOR_ID: actor,
       PAYPER_NONCARD_COLLECTION_ENABLED: "true", PAYPER_CASH_DISPATCH_ENABLED: "true" };
