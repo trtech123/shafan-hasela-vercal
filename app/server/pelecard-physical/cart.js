@@ -10,7 +10,7 @@ function cents(value) {
 }
 
 /** Reprices product/service IDs on the server. No client price or amount enters the intent. */
-export function createPhysicalCartCalculator(database, actorRole = 'cashier') {
+export function createPhysicalCartCalculator(database, actorRole = 'cashier', verifySite = false) {
   return async cart => {
     const lines = cart?.lines;
     if (!Array.isArray(lines) || lines.length < 1 || lines.length > 100)
@@ -25,10 +25,13 @@ export function createPhysicalCartCalculator(database, actorRole = 'cashier') {
         throw new Error('physical_cart_invalid');
       seen.add(line.id);
       const product = line.kind === 'product';
+      if (verifySite && !product) throw new Error('physical_cart_site_unverified');
       const { rows } = await database.query(product
-        ? 'SELECT name,price,status FROM public.products WHERE id=$1'
+        ? 'SELECT name,price,status,site FROM public.products WHERE id=$1'
         : 'SELECT name,price_per_person AS price,status FROM public.activities WHERE id=$1', [line.id]);
       const row = rows?.length === 1 ? rows[0] : null;
+      if (verifySite && (typeof cart.site !== 'string' || !cart.site ||
+        row?.site !== cart.site)) throw new Error('physical_cart_site_unverified');
       const unitMinor = row ? cents(row.price) : null;
       if (row?.status !== 'פעיל' || typeof row.name !== 'string' ||
         !row.name.trim() || row.name.trim().length > 200 || unitMinor === null)

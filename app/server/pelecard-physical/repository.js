@@ -25,7 +25,7 @@ function single(result) {
 }
 
 /** Service-role database adapter. No browser input is used as an amount or register. */
-export function createPhysicalRepository(database) {
+export function createPhysicalRepository(database, { verifyStandaloneSite = false } = {}) {
   async function finishApproved(intentId) {
     const final = single(await database.query(
       'SELECT public.finalize_physical_payment($1::uuid) AS result', [intentId]));
@@ -58,7 +58,8 @@ export function createPhysicalRepository(database) {
       `);
       return rows;
     },
-    calculateCart: (cart, actorRole) => createPhysicalCartCalculator(database, actorRole)(cart),
+    calculateCart: (cart, actorRole) =>
+      createPhysicalCartCalculator(database, actorRole, verifyStandaloneSite)(cart),
     async reserve({ actorId, workstationId, requestKey, register: assigned, amountMinor, items, discount, billing, site }) {
       if (!uuid.test(actorId) || !uuid.test(requestKey) || !register.test(assigned) ||
         !Number.isSafeInteger(amountMinor) || amountMinor < 1 || amountMinor > 2_147_483_647)

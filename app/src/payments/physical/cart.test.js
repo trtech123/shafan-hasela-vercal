@@ -42,4 +42,14 @@ describe('server-calculated physical cart', () => {
       discount: { type: 'הנחה כללית', mode: 'percentage', value: 100 } }))
       .rejects.toThrow('physical_discount_invalid');
   });
+  test('standalone route requires the active product catalog site to match the selected site', async () => {
+    const database = { query: vi.fn(async () => ({ rows: [{ name: 'Drink', price: '4.00',
+      status: 'פעיל', site: 'פודטראק' }] })) };
+    const calculator = createPhysicalCartCalculator(database, 'cashier', true);
+    expect((await calculator({ lines: [line], site: 'פודטראק' })).amountMinor).toBe(800);
+    await expect(calculator({ lines: [line], site: 'עכו' }))
+      .rejects.toThrow('physical_cart_site_unverified');
+    await expect(calculator({ lines: [{ ...line, kind: 'service' }], site: 'פודטראק' }))
+      .rejects.toThrow('physical_cart_site_unverified');
+  });
 });

@@ -354,10 +354,10 @@ export default function CashRegister() {
       if (direct || result.state !== 'pending' || !result.redirectUrl)
         navigate('/payment/physical', { state: { checkoutId: requestKey, cart } });
     } catch (reason) {
-      if (reason?.message === 'physical_register_004_unavailable') {
+      if (['physical_register_004_unavailable', 'physical_register_unavailable'].includes(reason?.message)) {
         localStorage.removeItem('pelecard.physicalPending.v1');
         physicalCheckoutId.current = null;
-        toast.error('לא נמצא מסופון CT20 משויך לקופה 004. בדקו את הגדרות המסופון.');
+        toast.error('לא נמצא מסופון CT20 משויך לקופה. בדקו את הגדרות המסופון.');
       } else {
         toast.error('מצב התשלום הפיזי אינו ודאי. בדקו את הניסיון הקיים לפני פעולה נוספת.');
         navigate('/payment/physical', { state: { checkoutId: requestKey, cart } });

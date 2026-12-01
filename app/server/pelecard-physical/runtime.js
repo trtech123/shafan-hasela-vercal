@@ -11,7 +11,14 @@ import { createDirectQueuePublisher } from './queue-publisher.js';
 export function createPhysicalRuntime(env, overrides = {}) {
   const config = readPhysicalConfig(env);
   const database = overrides.database ?? createPhysicalDatabase(env);
-  const repository = createPhysicalRepository(database);
+  const cloudWorkerEnabled = env.PELECARD_PHYSICAL_CLOUD_WORKER_ENABLED === 'true';
+  const directUiEnabled = env.PELECARD_PHYSICAL_DIRECT_UI_ENABLED === 'true';
+  // Existing POS site triggers freeze the active catalog site. Keep this
+  // separate route off until its own controlled card-present acceptance.
+  const posEnabled = env.PELECARD_PHYSICAL_POS_ENABLED === 'true' &&
+    config.enabled && config.dispatchEnabled && config.payperEnabled &&
+    cloudWorkerEnabled && directUiEnabled;
+  const repository = createPhysicalRepository(database, { verifyStandaloneSite: posEnabled });
   const authClient = overrides.authClient ?? createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY,
     { auth: { autoRefreshToken: false, persistSession: false } });
   const provider = config.enabled
@@ -22,11 +29,6 @@ export function createPhysicalRuntime(env, overrides = {}) {
     ? createHostedEmvProvider({ terminal: config.terminalNumber,
       user: config.user, password: config.password }, overrides.fetcher)
     : null;
-  const cloudWorkerEnabled = env.PELECARD_PHYSICAL_CLOUD_WORKER_ENABLED === 'true';
-  const directUiEnabled = env.PELECARD_PHYSICAL_DIRECT_UI_ENABLED === 'true';
-  // No standalone physical intent persists a verified sale site yet. A flag
-  // alone must not bypass that missing accounting correlation.
-  const posEnabled = false;
   const enqueueDirect = createDirectQueuePublisher(overrides.queueSend ?? send);
   const workflow = createPhysicalWorkflow({ ...repository, provider,
     hostedProvider, hostedEnabled: config.hostedEnabled,

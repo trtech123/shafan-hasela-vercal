@@ -17,8 +17,19 @@ and worker dispatch enforce the allowlist. A controlled test can set
 `PELECARD_PHYSICAL_ACCEPTANCE_REGISTER` alongside its existing exact order ID
 and amount scope. Do not set either new variable until Pelecard confirms the
 shop-to-device mapping and a separate active cash register is assigned. The
-default preserves CT20/004 behavior. Standalone physical POS remains disabled;
-the existing reservation does not freeze an independently verified sale site.
+default preserves CT20/004 behavior.
+
+The separate standalone route is now prepared behind
+`PELECARD_PHYSICAL_POS_ENABLED=false` and the existing
+`VITE_STANDALONE_CT20_ENABLED=false`. It requires every line to be an active
+product at the selected catalog site, and requires the direct J4, Payper,
+worker, and UI gates. Migration `202612010003_physical_pos_site_guard.sql` adds
+only a future physical POS insert guard: the catalog-frozen `pos_site` must
+equal the accounting snapshot site. The isolated PGlite rehearsal accepted a
+matching product/site and rejected mismatched and missing sites before any
+payment row was written. This migration and the flags are not deployed or
+enabled. Its rollout needs a separate controlled sale and provider document
+verification; order collection on 004 does not prove standalone POS behavior.
 
 N86/003 remains blocked. Pelecard's public N86 material describes a smart POS
 with its own PeleCash application; it does not establish that the CT20 J4
