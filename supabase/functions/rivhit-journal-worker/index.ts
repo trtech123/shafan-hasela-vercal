@@ -49,7 +49,9 @@ const handler = createRivhitJournalHandler({
     const result = await runDailyRivhitBatch({ store, process: id => process(id, store),
       reconcile: id => reconcile(id, store),
       mappings: mappings(), ingestionEnabled, postingEnabled });
-    return { ...result, overdue: await store.overdueCounts() };
+    const complete = { ...result, overdue: await store.overdueCounts() };
+    await store.recordWorkerHeartbeat(complete);
+    return complete;
   },
 });
 

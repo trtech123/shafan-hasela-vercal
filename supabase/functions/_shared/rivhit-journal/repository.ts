@@ -8,6 +8,16 @@ import type { ReconciliationClaim } from './reconcile.ts';
 export class SupabaseRivhitJournalStore {
   constructor(private readonly client: SupabaseClient) {}
 
+  async recordWorkerHeartbeat(result: { staged: number; processed: number;
+    reconciled: number; blocked: number; overdue: { unbatched: number;
+      unverified: number } }): Promise<void> {
+    const { error } = await this.client.from('rivhit_worker_heartbeat').upsert({
+      singleton: true, last_success_at: new Date().toISOString(),
+      last_result: result,
+    }, { onConflict: 'singleton' });
+    if (error) throw new Error('journal_heartbeat_unavailable');
+  }
+
   async overdueCounts(): Promise<{ unbatched: number; unverified: number }> {
     const { data, error } = await this.client.rpc('rivhit_journal_overdue_counts');
     const row = data?.[0];

@@ -24,6 +24,9 @@ verify_jwt = true
 [functions.rivhit-journal-readonly]
 verify_jwt = true
 
+[functions.rivhit-alert-watchdog]
+verify_jwt = false
+
 [functions.payper-issuance-worker]
 verify_jwt = false
 
