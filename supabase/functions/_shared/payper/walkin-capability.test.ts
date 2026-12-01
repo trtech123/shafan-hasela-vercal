@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { walkinCashAllowed, walkinCashRoute } from "./walkin-capability.ts";
+import { walkinCashAllowed, walkinCashBroadAllowed, walkinCashCollectionAllowed,
+  walkinCashRoute } from "./walkin-capability.ts";
 import { noncardCollectionAllowed } from "./noncard.ts";
 
 const actor = "11111111-1111-4111-8111-111111111111";
@@ -51,14 +52,33 @@ describe("walk-in cash server gate", () => {
     expect(enabled({ ...ready, PAYPER_WALKIN_TEST_ACTOR_ID: "admin1" })).toBe(false);
   });
   test("verified direct route admits another authorized cashier without a pilot actor", () => {
-    const config = { ...ready, PAYPER_WALKIN_CUSTOMER_LINK_VERIFIED: "true" };
+    const config = { ...ready, PAYPER_WALKIN_CUSTOMER_LINK_VERIFIED: "true",
+      PAYPER_WALKIN_CASH_GENERAL_ACCESS_ENABLED: "true" };
     delete config.PAYPER_WALKIN_TEST_ACTOR_ID;
     expect(walkinCashRoute("22222222-2222-4222-8222-222222222222",
       name => config[name])).toBe("direct");
+    expect(walkinCashBroadAllowed(name => config[name])).toBe(true);
+    expect(walkinCashCollectionAllowed("22222222-2222-4222-8222-222222222222",
+      name => config[name])).toBe(true);
+  });
+  test("customer-link verification alone cannot end the single-actor pilot", () => {
+    const config = { ...ready, PAYPER_WALKIN_CUSTOMER_LINK_VERIFIED: "true" };
+    expect(walkinCashRoute("22222222-2222-4222-8222-222222222222",
+      name => config[name])).toBe(null);
+    expect(walkinCashBroadAllowed(name => config[name])).toBe(false);
+    expect(walkinCashCollectionAllowed(actor, name => config[name])).toBe(false);
+  });
+  test("the pilot actor still needs the pilot flag before any cash record", () => {
+    expect(walkinCashCollectionAllowed(actor, name => ready[name])).toBe(false);
+    const pilot = { ...ready, PAYPER_WALKIN_PILOT_ENABLED: "true" };
+    expect(walkinCashCollectionAllowed(actor, name => pilot[name])).toBe(true);
+    expect(walkinCashCollectionAllowed("22222222-2222-4222-8222-222222222222",
+      name => pilot[name])).toBe(false);
   });
   test("verified route never broadens the unproven wrapper", () => {
     const config = { ...ready, PAYPER_WALKIN_CUSTOMER_LINK_VERIFIED: "true",
-      PAYPER_WALKIN_CASH_DIRECT_ENABLED: "false", PAYPER_WALKIN_CASH_WRAPPER_ENABLED: "true" };
+      PAYPER_WALKIN_CASH_GENERAL_ACCESS_ENABLED: "true", PAYPER_WALKIN_CASH_DIRECT_ENABLED: "false",
+      PAYPER_WALKIN_CASH_WRAPPER_ENABLED: "true" };
     expect(walkinCashRoute("22222222-2222-4222-8222-222222222222",
       name => config[name])).toBe(null);
   });
