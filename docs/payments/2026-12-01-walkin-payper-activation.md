@@ -2,6 +2,8 @@
 
 Production remains disabled for general-customer collection. Identified-customer routes and Rivhit are outside this release.
 
+At the 1 December check the production alias pointed to `dpl_C3ZnhzeCfqdTNHS6sUymLvRTF85Y`. Raw SHA-1 hashes of the deployed source matched this branch's `CashRegister.jsx`, Payper issuance worker, Pelecard POS handler, walk-in migration, and Rivhit cron source. The deployed `payper-noncard-collection/index.ts` matched this branch's pre-change base exactly; its only candidate changes are the walk-in cash gates. Recheck the alias and concurrent work immediately before any deployment.
+
 ## Verified provider contract and read-only probes
 
 The live [Payper API documentation](https://payperapis.docs.apiary.io/#reference/generate-documents/create-invoice-receipt/create-invoice-receipt) describes `POST /api/generate_invoice_receipt` with `customer_system_id` as the system ID of an existing customer, alternatively to buyer identity. `send_by_mail` defaults to false and requires a customer email only when true. A successful result carries `document_id`, `document_system_id`, and `document_link`. This verifies the documented request shape, not this merchant account's authorization or actual card linkage.
@@ -22,6 +24,12 @@ Ask Payper support for written confirmation, for the existing Shafan HaSela acco
 3. Confirm a read-only way to reconcile an uncertain document-generation response by `order_id` or document ID, without issuing again. `customer_invoices` can check the card's invoice history, but the contract does not establish that it is a definitive transaction-status lookup.
 
 The Pelecard/Payper wrapper used by the cash pilot sends the walk-in name, but not `customer_system_id`. A database marker of 244923 does not establish the provider-side link. The direct API request carries that ID and is the only route this candidate permits for broad cashier activation.
+
+## Configuration prepared, not applied
+
+For the single cash pilot, only after Payper confirms the merchant account and network path: keep `PAYPER_WALKIN_CARD_ENABLED=false` and `PAYPER_WALKIN_CASH_GENERAL_ACCESS_ENABLED=false`; use the direct route with `PAYPER_WALKIN_CASH_DIRECT_ENABLED=true` and `PAYPER_WALKIN_CASH_WRAPPER_ENABLED=false`. Require valid existing `PAYPER_DIRECT_API_KEY` and `PAYPER_DIRECT_API_USER`, `PAYPER_WALKIN_ENABLED=true`, `PAYPER_WALKIN_CASH_ENABLED=true`, `PAYPER_WALKIN_PILOT_ENABLED=true`, and `PAYPER_WALKIN_TEST_ACTOR_ID` equal to the verified administrator performing the discounted pilot. Set the database control to `customer_system_id=244923` only after a fresh read-only preflight; its enabled state and activation timestamp are financial gates, so apply them in the controlled activation window. The pilot UI needs `VITE_POS_WALKIN_CASH_ENABLED=true` and `VITE_POS_WALKIN_CASH_PILOT_ENABLED=true` in a coordinated application deployment. Keep the customer-link verification and broad-access flags false until the provider-side document is observed on card 244923.
+
+After a successful single pilot, turn off the pilot flag, set the customer-link verification and broad cash-access flags, and deploy the matching UI flag in an exclusive release window. The Edge Function role gate and database RPC allow `admin`/`cashier` only; `authenticated` users cannot execute the RPC directly. Verify this again against the live schema and with an ordinary cashier session before routine use. Do not enable general-customer card flags until its own authorized live test passes.
 
 ## Controlled cash acceptance
 
