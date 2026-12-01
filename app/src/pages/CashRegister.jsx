@@ -67,6 +67,7 @@ export default function CashRegister() {
   const [manualSaleSaving, setManualSaleSaving] = useState(false);
   const [noncardEnabled, setNoncardEnabled] = useState({ cash: false, check: false });
   const [walkinCashEnabled, setWalkinCashEnabled] = useState(false);
+  const [walkinCardEnabled, setWalkinCardEnabled] = useState(false);
   const physicalFlag = import.meta.env.VITE_PELECARD_PHYSICAL_ENABLED === 'true';
   const standalonePhysicalGate = import.meta.env.VITE_STANDALONE_CT20_ENABLED === 'true';
   const physicalRoute = import.meta.env.VITE_PELECARD_PHYSICAL_DIRECT_ENABLED === 'true' ? 'direct' : 'hosted';
@@ -95,6 +96,8 @@ export default function CashRegister() {
             import.meta.env.VITE_POS_WALKIN_CASH_ENABLED === 'true' &&
             data?.walkinCashEnabled === true;
           setWalkinCashEnabled(walkinCash);
+          setWalkinCardEnabled(import.meta.env.VITE_POS_WALKIN_CARD_ENABLED === 'true' &&
+            data?.walkinCardEnabled === true);
           setNoncardEnabled({ cash: identifiedCash || walkinCash,
             identifiedCash, check: data?.collectionEnabled?.check === true });
         }
@@ -280,7 +283,7 @@ export default function CashRegister() {
 
   const handlePelecardStart = async billing => {
     if (!canPayOrder || digitalInFlight.current) return;
-    if (billing?.kind === 'walkin') {
+    if (billing?.kind === 'walkin' && !walkinCardEnabled) {
       toast.error('אשראי ללקוח כללי טרם אומת. בחרו לקוח מזוהה או תשלום מזומן זמין.');
       return;
     }
@@ -412,6 +415,7 @@ export default function CashRegister() {
           cash: noncardEnabled.cash && accountingSite === standaloneSite && Boolean(standaloneSite),
           check: noncardEnabled.check && accountingSite === standaloneSite && Boolean(standaloneSite) }}
         walkinCashEnabled={walkinCashEnabled && !linkedOrder?.id}
+        walkinCardEnabled={walkinCardEnabled && !linkedOrder?.id}
         onPelecard={handlePelecardStart}
         pelecardBusy={digitalBusy}
         paymentError={paymentError || (!standaloneSite

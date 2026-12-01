@@ -72,6 +72,7 @@ export default function PaymentScreen({
   paymentError = '',
   pelecardEnabled = false,
   walkinCashEnabled = false,
+  walkinCardEnabled = false,
   pelecardHint,
   manualSaleSaving = false,
   manualMethodsEnabled = true,
@@ -92,13 +93,16 @@ export default function PaymentScreen({
   const [check, setCheck] = useState({ ...emptyCheck, amount: String(total) });
   const [checkBilling, setCheckBilling] = useState({ kind: 'person', name: '', identity: '', email: '' });
   const [cashReceived, setCashReceived] = useState(String(total));
-  const generalSelected = customerMode === 'general' && walkinCashEnabled;
+  const walkinEnabled = walkinCashEnabled || walkinCardEnabled;
+  const generalSelected = customerMode === 'general' && walkinEnabled;
   const identifiedBillingValid = billingReviewIssues(checkBilling).length === 0;
-  const selectedUnavailable = (selectedMethod === CASH_METHOD && !noncardEnabled.cash) ||
+  const selectedUnavailable = (selectedMethod === CASH_METHOD && (!noncardEnabled.cash ||
+    (generalSelected && !walkinCashEnabled))) ||
     (selectedMethod === CHECK_METHOD && !noncardEnabled.check) ||
     (selectedMethod === SPLIT_METHOD && !noncardEnabled.cash) ||
     (selectedMethod === 'physical' && !physicalTerminalEnabled) ||
-    (generalSelected && selectedMethod !== CASH_METHOD) ||
+    (generalSelected && selectedMethod !== CASH_METHOD &&
+      !(selectedMethod === 'digital' && walkinCardEnabled)) ||
     (!generalSelected && ['digital', 'physical'].includes(selectedMethod) && !identifiedBillingValid) ||
     isUnverifiedTender(selectedMethod) ||
     (selectedMethod && selectedMethod !== 'digital' && selectedMethod !== 'physical' &&
@@ -124,8 +128,8 @@ export default function PaymentScreen({
   const paySelected = () => {
     if (isUnverifiedTender(selectedMethod)) return;
     if (selectedMethod === 'digital') {
-      if (generalSelected || !identifiedBillingValid) return;
-      return onPelecard(checkBilling);
+      if (generalSelected ? !walkinCardEnabled : !identifiedBillingValid) return;
+      return onPelecard(generalSelected ? { kind: 'walkin' } : checkBilling);
     }
     if (selectedMethod === 'physical') {
       if (generalSelected || !physicalTerminalEnabled || !identifiedBillingValid) return;
@@ -410,7 +414,7 @@ export default function PaymentScreen({
           <div className="grid gap-2 sm:grid-cols-2">
             <label className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 ${generalSelected ? 'border-emerald-400 bg-emerald-950' : 'border-slate-600'}`}>
               <input type="radio" name="pos-customer-mode" value="general" checked={generalSelected}
-                disabled={!walkinCashEnabled} onChange={() => { setCustomerMode('general'); setSelectedMethod(null); }} />
+                disabled={!walkinEnabled} onChange={() => { setCustomerMode('general'); setSelectedMethod(null); }} />
               <span>לקוח כללי</span>
             </label>
             <label className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 ${!generalSelected ? 'border-emerald-400 bg-emerald-950' : 'border-slate-600'}`}>
@@ -419,9 +423,9 @@ export default function PaymentScreen({
               <span>לקוח מזוהה</span>
             </label>
           </div>
-          {generalSelected ? <p className="text-sm text-slate-300">ללא פרטי קונה. בניסיון הנוכחי זמין רק תשלום במזומן.</p>
+          {generalSelected ? <p className="text-sm text-slate-300">ללא פרטי זיהוי או דוא״ל. זמינים רק אמצעי תשלום שאומתו והופעלו.</p>
             : <div className="space-y-3">
-              {!walkinCashEnabled && <p className="text-sm text-amber-300">לקוח כללי זמין כרגע למשתמש הניסיון בלבד.</p>}
+              {!walkinEnabled && <p className="text-sm text-amber-300">לקוח כללי אינו זמין כרגע.</p>}
               <Field label="חיפוש לקוח קיים"><input className={inputCls} value={customerSearch}
                 onChange={event => { setCustomerMode('identified'); setCustomerSearch(event.target.value); }} placeholder="שם, טלפון או אימייל" /></Field>
               {customerSearch.trim().length >= 2 && <div className="max-h-36 overflow-y-auto space-y-1" aria-label="תוצאות חיפוש לקוחות">
@@ -459,7 +463,7 @@ export default function PaymentScreen({
           <button
             onClick={() => setSelectedMethod('digital')}
             aria-pressed={selectedMethod === 'digital'}
-            disabled={pelecardBusy || !pelecardEnabled || generalSelected}
+            disabled={pelecardBusy || !pelecardEnabled || (generalSelected && !walkinCardEnabled)}
             className={`w-full bg-gradient-to-l from-cyan-600 to-sky-700 rounded-2xl p-5 flex items-center gap-4 hover:opacity-90 active:scale-[0.98] transition-all text-right disabled:opacity-60 disabled:cursor-wait ${selectedMethod === 'digital' ? 'ring-4 ring-white' : ''}`}
           >
             <div className="w-12 h-12 rounded-xl bg-white/20 flex items-center justify-center flex-shrink-0">
@@ -469,7 +473,7 @@ export default function PaymentScreen({
             </div>
             <div>
               <p className="font-bold text-lg">פלאקארד — תשלום מאומת</p>
-              <p className="text-white/70 text-sm">{generalSelected ? 'אשראי ללקוח כללי טרם אומת' : pelecardHint || (pelecardEnabled ? 'מעבר לתשלום המאובטח' : 'תשלום פלאקארד אינו זמין לסל זה')}</p>
+              <p className="text-white/70 text-sm">{generalSelected ? (walkinCardEnabled ? 'מעבר לתשלום המאובטח; המסמך יקושר ללקוחות מזדמנים' : 'אשראי ללקוח כללי טרם אומת') : pelecardHint || (pelecardEnabled ? 'מעבר לתשלום המאובטח' : 'תשלום פלאקארד אינו זמין לסל זה')}</p>
             </div>
             <div className="mr-auto text-white/40 text-2xl">←</div>
           </button>
@@ -487,7 +491,7 @@ export default function PaymentScreen({
           {PAYMENT_METHODS.map(method => {
             const Icon = method.icon;
             const disabled = !manualMethodsEnabled || (generalSelected && method.key !== CASH_METHOD) || isUnverifiedTender(method.key) ||
-              (method.key === CASH_METHOD && !noncardEnabled.cash) ||
+              (method.key === CASH_METHOD && (!noncardEnabled.cash || (generalSelected && !walkinCashEnabled))) ||
               (method.key === CHECK_METHOD && !noncardEnabled.check);
             return (
               <button

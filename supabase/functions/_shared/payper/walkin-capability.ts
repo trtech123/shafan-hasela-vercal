@@ -33,3 +33,15 @@ export function walkinCashCollectionAllowed(actorId: string,
   return walkinCashAllowed(actorId, read) &&
     (walkinCashBroadAllowed(read) || pilotCashAllowed(actorId, read));
 }
+
+/** Card dispatch has its own pilot and broad-access gates; cash activation cannot open it. */
+export function walkinCardAllowed(actorId: string, read: (name: string) => string | undefined): boolean {
+  if (read("PAYPER_WALKIN_ENABLED") !== "true" || read("PAYPER_WALKIN_CARD_ENABLED") !== "true" ||
+    !read("PAYPER_DIRECT_API_KEY")?.trim() || !read("PAYPER_DIRECT_API_USER")?.trim()) return false;
+  if (read("PAYPER_WALKIN_CUSTOMER_LINK_VERIFIED") === "true" &&
+    read("PAYPER_WALKIN_CARD_GENERAL_ACCESS_ENABLED") === "true") return true;
+  return read("PAYPER_WALKIN_CARD_PILOT_ENABLED") === "true" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+      .test(read("PAYPER_WALKIN_TEST_ACTOR_ID") ?? "") &&
+    read("PAYPER_WALKIN_TEST_ACTOR_ID") === actorId;
+}

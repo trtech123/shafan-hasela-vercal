@@ -5,7 +5,7 @@ import { buildNoncardPayperRequest, dispatchNoncardPayper, noncardCollectionAllo
   "../_shared/payper/noncard.ts";
 import { buildWalkinInvoiceReceipt, dispatchWalkinInvoiceReceipt } from
   "../_shared/payper/walkin-direct.ts";
-import { walkinCashBroadAllowed, walkinCashCollectionAllowed, walkinCashRoute } from "../_shared/payper/walkin-capability.ts";
+import { walkinCardAllowed, walkinCashBroadAllowed, walkinCashCollectionAllowed, walkinCashRoute } from "../_shared/payper/walkin-capability.ts";
 import { pilotCashAllowed, pilotCashRequestKey, pilotCashSaleMatches } from
   "../_shared/payper/walkin-pilot.ts";
 import { walkinWrapperOutcome } from "../_shared/payper/walkin-wrapper-outcome.ts";
@@ -59,7 +59,8 @@ Deno.serve(async request => {
       return paymentJson({ collectionEnabled: {
         cash: noncardCollectionAllowed("cash", actorId, name => Deno.env.get(name)),
         check: noncardCollectionAllowed("check", actorId, name => Deno.env.get(name)),
-      }, walkinCashEnabled: canCollectWalkinCash(),
+      }, walkinCardEnabled: walkinCardAllowed(actorId, name => Deno.env.get(name)),
+        walkinCashEnabled: canCollectWalkinCash(),
         walkinCashPilotEnabled: canPilotWalkinCash() }, 200, cors);
     if (body.action === "status") {
       if (typeof body.orderId !== "string" || !uuid.test(body.orderId))

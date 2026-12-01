@@ -2,6 +2,7 @@ import {authorizeStaff,type PaymentAuthenticator} from '../pelecard-order-paymen
 import {paymentCorsHeaders,paymentJson,parsePaymentJson,PaymentHttpError} from '../pelecard-order-payment/_deployed_shared/payment-http.ts';
 import {verifyOrderGetTransaction} from '../pelecard-order-payment/_deployed_shared/pelecard-live-verification.ts';
 import {parseControlledLiveCallback,ControlledLiveCallbackError} from '../pelecard-order-payment/_deployed_shared/pelecard-live-callback.ts';
+import {walkinCardAllowed} from '../_shared/payper/walkin-capability.ts';
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const providerId=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -103,9 +104,7 @@ export function createPosHandler(deps:PosDependencies){return async(request:Requ
       if(deps.read('PELECARD_POS_PAYMENTS_ENABLED')!=='true')throw new PaymentHttpError(503,'capability_disabled');
       if((body.billing as Billing).kind==='walkin'){
         if(Object.keys(body.billing).length!==1)throw new PaymentHttpError(400,'invalid_input');
-        if(deps.read('PAYPER_WALKIN_ENABLED')!=='true'||
-          deps.read('PAYPER_WALKIN_CARD_ENABLED')!=='true'||
-          !deps.read('PAYPER_DIRECT_API_KEY')?.trim()||!deps.read('PAYPER_DIRECT_API_USER')?.trim())
+        if(!walkinCardAllowed(actor.identity.id,deps.read))
           throw new PaymentHttpError(503,'walkin_disabled');
       }else validateBilling(body.billing as Billing);
       stage='reservation';
@@ -130,8 +129,7 @@ export function createPosHandler(deps:PosDependencies){return async(request:Requ
     if(body.action==='initialize'){
       if(keys!=='action,requestKey'||view.status!=='initiated'||view.dispatchStarted)throw new PaymentHttpError(409,'payment_attempt_exists');
       if(deps.read('PELECARD_POS_PAYMENTS_ENABLED')!=='true')throw new PaymentHttpError(503,'capability_disabled');
-      if((deps.read('PAYPER_WALKIN_ENABLED')!=='true'||
-        deps.read('PAYPER_WALKIN_CARD_ENABLED')!=='true')&&await deps.isWalkin(view.paymentId))
+      if(await deps.isWalkin(view.paymentId)&&!walkinCardAllowed(actor.identity.id,deps.read))
         throw new PaymentHttpError(503,'walkin_disabled');
       stage='single_dispatch';await deps.call('init',view.paymentId);
       view=await deps.view(actor.identity.id,{paymentId:view.paymentId});

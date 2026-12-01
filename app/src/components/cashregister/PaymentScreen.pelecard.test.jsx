@@ -37,6 +37,16 @@ describe("PaymentScreen payment-method separation", () => {
     expect(screen.getByRole('button', { name: /פלאקארד/s })).toBeEnabled();
     expect(props.onPelecard).not.toHaveBeenCalled();
   });
+  test('allows a separately enabled walk-in card without identity or email', () => {
+    const props = renderPayment({ pelecardEnabled: true, walkinCardEnabled: true,
+      walkinCashEnabled: false, noncardEnabled: { cash: true, check: false } });
+    expect(screen.getByRole('radio', { name: 'לקוח כללי' })).toBeChecked();
+    expect(screen.getByRole('button', { name: /פלאקארד/s })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /מזומן/s })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /פלאקארד/s }));
+    fireEvent.click(screen.getByTestId('cashier-pay'));
+    expect(props.onPelecard).toHaveBeenCalledExactlyOnceWith({ kind: 'walkin' });
+  });
   test("explains disabled cash and check before confirmation", () => {
     const props = renderPayment({ noncardEnabled: { cash: false, check: false } });
     expect(screen.getByRole('button', { name: /מזומן.*עדיין לא פעיל/s })).toBeDisabled();

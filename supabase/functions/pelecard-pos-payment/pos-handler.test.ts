@@ -61,6 +61,27 @@ describe('POS Edge payment boundary',()=>{
     expect(response.status).toBe(503);
     expect(s.reserve).not.toHaveBeenCalled();
   });
+  test('card activation alone does not open walk-in charging to every cashier',async()=>{
+    const s=setup();const original=s.deps.read;
+    s.deps.read=(name:string)=>name==='PAYPER_WALKIN_CARD_GENERAL_ACCESS_ENABLED'||
+      name==='PAYPER_WALKIN_CARD_PILOT_ENABLED'?undefined:original(name);
+    expect((await s.post({...prepared,billing:{kind:'walkin'}})).status).toBe(503);
+    expect(s.reserve).not.toHaveBeenCalled();
+    s.isWalkin.mockResolvedValue(true);
+    expect((await s.post({action:'initialize',requestKey})).status).toBe(503);
+    expect(s.call).not.toHaveBeenCalled();
+  });
+  test('card pilot permits only its selected actor and leaves regular checkout untouched',async()=>{
+    const s=setup();const original=s.deps.read;
+    s.deps.read=(name:string)=>({PAYPER_WALKIN_CARD_GENERAL_ACCESS_ENABLED:'false',
+      PAYPER_WALKIN_CARD_PILOT_ENABLED:'true',PAYPER_WALKIN_TEST_ACTOR_ID:actorId})[name]??original(name);
+    expect((await s.post({...prepared,billing:{kind:'walkin'}})).status).toBe(201);
+    const other=setup();const otherRead=other.deps.read;
+    other.deps.read=(name:string)=>({PAYPER_WALKIN_CARD_GENERAL_ACCESS_ENABLED:'false',
+      PAYPER_WALKIN_CARD_PILOT_ENABLED:'true',PAYPER_WALKIN_TEST_ACTOR_ID:requestKey})[name]??otherRead(name);
+    expect((await other.post({...prepared,billing:{kind:'walkin'}})).status).toBe(503);
+    expect((await other.post(prepared)).status).toBe(201);
+  });
   test.each(['admin','cashier'])('%s may reserve a no-identity walk-in cart when enabled',async role=>{
     const s=setup(role);const response=await s.post({...prepared,billing:{kind:'walkin'}});
     expect(response.status).toBe(201);

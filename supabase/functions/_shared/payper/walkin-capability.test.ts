@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { walkinCashAllowed, walkinCashBroadAllowed, walkinCashCollectionAllowed,
+import { walkinCardAllowed, walkinCashAllowed, walkinCashBroadAllowed, walkinCashCollectionAllowed,
   walkinCashRoute } from "./walkin-capability.ts";
 import { noncardCollectionAllowed } from "./noncard.ts";
 
@@ -14,6 +14,22 @@ const ready: Record<string, string> = {
 };
 const enabled = (values: Record<string, string>) =>
   walkinCashAllowed(actor, name => values[name]);
+
+test('walk-in card requires an isolated pilot or verified broad-access gate', () => {
+  const card = { ...ready, PAYPER_WALKIN_CARD_ENABLED: 'true' };
+  const allowed = (values: Record<string, string>, id = actor) =>
+    walkinCardAllowed(id, name => values[name]);
+  expect(allowed(card)).toBe(false);
+  expect(allowed({ ...card, PAYPER_WALKIN_CARD_PILOT_ENABLED: 'true' })).toBe(true);
+  expect(allowed({ ...card, PAYPER_WALKIN_CARD_PILOT_ENABLED: 'true' },
+    '22222222-2222-4222-8222-222222222222')).toBe(false);
+  expect(allowed({ ...card, PAYPER_WALKIN_CARD_GENERAL_ACCESS_ENABLED: 'true' })).toBe(false);
+  expect(allowed({ ...card, PAYPER_WALKIN_CARD_GENERAL_ACCESS_ENABLED: 'true',
+    PAYPER_WALKIN_CUSTOMER_LINK_VERIFIED: 'true' },
+    '22222222-2222-4222-8222-222222222222')).toBe(true);
+  expect(allowed({ ...card, PAYPER_WALKIN_CARD_PILOT_ENABLED: 'true', PAYPER_DIRECT_API_KEY: '' }))
+    .toBe(false);
+});
 
 describe("walk-in cash server gate", () => {
   test("allows cash independently of the card switch", () => {
