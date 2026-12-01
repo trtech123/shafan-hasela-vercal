@@ -9,6 +9,7 @@ import { walkinCardAllowed, walkinCashBroadAllowed, walkinCashCollectionAllowed,
 import { pilotCashAllowed, pilotCashRequestKey, pilotCashSaleMatches } from
   "../_shared/payper/walkin-pilot.ts";
 import { walkinWrapperOutcome } from "../_shared/payper/walkin-wrapper-outcome.ts";
+import { checkWalkinCustomer } from "../_shared/payper/walkin-preflight.ts";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const required = (name: string) => {
@@ -62,6 +63,13 @@ Deno.serve(async request => {
       }, walkinCardEnabled: walkinCardAllowed(actorId, name => Deno.env.get(name)),
         walkinCashEnabled: canCollectWalkinCash(),
         walkinCashPilotEnabled: canPilotWalkinCash() }, 200, cors);
+    if (body.action === "walkin_provider_preflight") {
+      if (profile.role !== "admin" || Object.keys(body).sort().join(",") !== "action")
+        throw new PaymentHttpError(403, "forbidden");
+      const result = await checkWalkinCustomer({ apiKey: Deno.env.get("PAYPER_DIRECT_API_KEY") ?? "",
+        apiUser: Deno.env.get("PAYPER_DIRECT_API_USER") ?? "" });
+      return paymentJson(result, 200, cors);
+    }
     if (body.action === "status") {
       if (typeof body.orderId !== "string" || !uuid.test(body.orderId))
         throw new PaymentHttpError(400, "order_id_invalid");

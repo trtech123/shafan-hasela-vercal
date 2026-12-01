@@ -29,6 +29,8 @@ The following checks still need actual merchant-account evidence, without loggin
 
 The card candidate now has an independent `PAYPER_WALKIN_CARD_PILOT_ENABLED` actor gate and `PAYPER_WALKIN_CARD_GENERAL_ACCESS_ENABLED` broad gate. The latter also requires `PAYPER_WALKIN_CUSTOMER_LINK_VERIFIED=true`; the front end additionally requires `VITE_POS_WALKIN_CARD_ENABLED=true` and a positive server capability. Cash and card broad gates are separate. Leave every new flag false until its own live acceptance succeeds.
 
+The existing `payper-noncard-collection` Edge Function has an admin-only `walkin_provider_preflight` action. It calls only Payper's read-only `get_customer_details` endpoint from the real Edge network path, using existing secrets, and returns only `reachable` and `customerMatched`. It creates no invoice, payment, or customer. A successful result is a required connectivity check, not proof that document issuance has succeeded; the one-time live cash pilot remains necessary before broad cash activation. Do not run the probe until this function version is deployed in an exclusive release window. A failed result leaves every walk-in collection gate off.
+
 The Pelecard/Payper wrapper used by the cash pilot sends the walk-in name, but not `customer_system_id`. A database marker of 244923 does not establish the provider-side link. The direct API request carries that ID and is the only route this candidate permits for broad cashier activation.
 
 ## Configuration prepared, not applied
