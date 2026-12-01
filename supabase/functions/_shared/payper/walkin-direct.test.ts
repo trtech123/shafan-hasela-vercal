@@ -50,6 +50,16 @@ describe("direct Payper walk-in invoice-receipt", () => {
     expect(fetcher.mock.calls[0][0]).toBe("https://app.payper.co.il/api/generate_invoice_receipt");
     expect(fetcher.mock.calls[0][1].headers.API_KEY).toBe(config.apiKey);
   });
+  it("accepts the alternate official Payper document path and numeric identifiers", async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ result: 200,
+      document_id: 200123, document_system_id: "3650001",
+      document_link: "https://app.payper.co.il/app/public/invoice_show/3650001" }), { status: 200 }));
+    const outcome = await dispatchWalkinInvoiceReceipt(buildWalkinInvoiceReceipt(source(), config),
+      { ...config, reservationId: "reserved", enabled: true, fetcher });
+    expect(outcome).toMatchObject({ state: "succeeded", documentNumber: "200123",
+      documentSystemId: 3650001, automaticRetryAllowed: false });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
   it("holds ambiguous, malformed and failed provider responses without a second POST", async () => {
     const body = buildWalkinInvoiceReceipt(source(), config);
     const fetcher = vi.fn(async () => new Response(JSON.stringify({ result: "147", description: "duplicate" }), { status: 400 }));

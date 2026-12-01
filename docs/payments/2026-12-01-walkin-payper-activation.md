@@ -1,5 +1,29 @@
 # Walk-in Payper activation, 1 December 2026
 
+## Provider confirmation and current live blocker
+
+Payper support confirmed for this merchant that `generate_invoice_receipt` accepts
+existing customer `244923` without buyer identity or email, provided both
+`invoice_lines` and `receipt_lines` are sent with `send_by_mail=false`. The API
+user and company key can issue documents when the Interfaces and Automation
+module is active and Sandbox is off. The response can contain `document_id`,
+`document_system_id`, `document_link`, and an optional `thermal_link`. There is
+no provider idempotency key or dedicated `order_id` lookup. After an uncertain
+response, inspect the interface log and `customer_invoices`; never POST again
+automatically. Payper states limits of 120 requests/minute and 8 concurrent
+requests per key. The IP allowlist must not be changed without approval.
+
+At the latest read-only check, Production Supabase had neither
+`PAYPER_DIRECT_API_KEY` nor `PAYPER_DIRECT_API_USER`; Vault held no Payper Direct
+credential. Consequently the live `get_customer_details` API call, Sandbox,
+module and IP-allowlist checks remain unverified. The existing Pelecard wrapper
+credentials are a separate integration and cannot authenticate the Direct API.
+Production `payper_walkin_control` is enabled for customer 244923, and one active
+`טרופית` product is listed at Foodtruck for ₪4; no walk-in payment exists. The
+UI flag remains off. The branch has been integrated with Production CT20 source
+`8fb3c0b` without touching CT20 files. The Direct response parser now accepts
+both official Payper public-document path shapes permitted by the database.
+
 Production remains disabled for general-customer collection. Identified-customer routes and Rivhit are outside this release.
 
 At the 1 December check the production alias pointed to `dpl_C3ZnhzeCfqdTNHS6sUymLvRTF85Y`. Raw SHA-1 hashes of the deployed source matched this branch's `CashRegister.jsx`, Payper issuance worker, Pelecard POS handler, walk-in migration, and Rivhit cron source. The deployed `payper-noncard-collection/index.ts` matched this branch's pre-change base exactly; its only candidate changes are the walk-in cash gates. Recheck the alias and concurrent work immediately before any deployment.
@@ -15,13 +39,16 @@ Two Payper API operations are read-only in effect despite using HTTP POST; neith
 
 Both calls require the existing `API_KEY` header and an allowed source IP. Never send credentials to a browser console, chat, audit log, or unapproved origin. The documented API setup requires an IP on the allowed list; Supabase Edge Functions have no stable outbound IP, so the merchant-specific approved network path remains to be confirmed before calling Payper from Production.
 
-## Provider/account confirmation required before activation
+## Account checks still required before activation
 
-Ask Payper support for written confirmation, for the existing Shafan HaSela account and credentials (do not send the credentials):
-
-1. Confirm that the documented `customer_system_id: 244923` request will attach the official Invoice-Receipt to customer card 244923 for this merchant account, without buyer identity or email.
-2. Confirm that the existing API user/key are authorized for document generation and the two read-only customer operations. Identify the approved source IP or network path for Supabase Edge Functions; do not create a new key unless Payper requires it.
-3. Confirm a read-only way to reconcile an uncertain document-generation response by `order_id` or document ID, without issuing again. `customer_invoices` can check the card's invoice history, but the contract does not establish that it is a definitive transaction-status lookup.
+Install the existing Payper Direct API user and key through Supabase's server-side
+secret interface, then make the documented read-only `get_customer_details`
+request from the intended server route. Confirm customer 244923's name,
+Sandbox-off state, active Interfaces and Automation module, and the outbound
+IP allowed by the current Payper allowlist. Do not replace the allowlist with
+`**` without separate security approval. Preserve the current card and wrapper
+flows. A `customer_invoices` listing can help investigate an uncertain result,
+but does not by itself authorize an automatic retry.
 
 The Pelecard/Payper wrapper used by the cash pilot sends the walk-in name, but not `customer_system_id`. A database marker of 244923 does not establish the provider-side link. The direct API request carries that ID and is the only route this candidate permits for broad cashier activation.
 

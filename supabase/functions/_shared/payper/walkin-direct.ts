@@ -78,7 +78,7 @@ function officialUrl(value: unknown): value is string {
     const url = new URL(value);
     return url.protocol === "https:" && url.hostname === "app.payper.co.il"
       && !url.username && !url.password && !url.port && !url.hash
-      && /^\/public\/invoice_show\/[1-9][0-9]*$/.test(url.pathname);
+      && /^\/(?:app\/)?public\/invoice_show\/[1-9][0-9]*$/.test(url.pathname);
   } catch { return false; }
 }
 
@@ -101,12 +101,16 @@ export async function dispatchWalkinInvoiceReceipt(body: ReturnType<typeof build
     const raw = await response.text();
     if (raw.length > 65_536) throw new Error("walkin_response_too_large");
     const result = JSON.parse(raw) as Record<string, unknown>;
+    const documentNumber = String(result.document_id ?? "");
+    const documentSystemId = Number(result.document_system_id);
     if (response.ok && String(result.result) === "200"
-      && typeof result.document_id === "string" && /^[0-9]+(?:-[0-9]+)?$/.test(result.document_id)
-      && Number.isSafeInteger(result.document_system_id) && Number(result.document_system_id) > 0
+      && /^[1-9][0-9]*(?:-[0-9]+)?$/.test(documentNumber)
+      && (typeof result.document_system_id === "number" ||
+        (typeof result.document_system_id === "string" && /^[1-9][0-9]*$/.test(result.document_system_id)))
+      && Number.isSafeInteger(documentSystemId) && documentSystemId > 0
       && officialUrl(result.document_link))
-      return { state: "succeeded", documentNumber: result.document_id,
-        documentSystemId: result.document_system_id as number, documentUrl: result.document_link,
+      return { state: "succeeded", documentNumber,
+        documentSystemId, documentUrl: result.document_link,
         automaticRetryAllowed: false };
     return { state: "reconciliation_required", safeCode: "payper_direct_response_uncertain",
       automaticRetryAllowed: false };
