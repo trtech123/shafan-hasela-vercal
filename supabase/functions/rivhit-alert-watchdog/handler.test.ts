@@ -34,7 +34,7 @@ Deno.test('detects cron stoppage, unclassified sources, delayed batches, uncerta
 
 Deno.test('rejects missing and invalid watchdog authentication before reading financial state', async () => {
   let reads = 0;
-  const handler = createWatchdogHandler({ secret: 'secret', now: () => now,
+  const handler = createWatchdogHandler({ verifySecret: value => Promise.resolve(value === 'secret'), now: () => now,
     snapshot: () => { reads++; return Promise.resolve(snapshot); },
     claim: () => Promise.resolve(id), send: () => Promise.resolve('message-id'),
     finish: () => Promise.resolve(),
@@ -51,7 +51,7 @@ Deno.test('rejects missing and invalid watchdog authentication before reading fi
 
 Deno.test('one safe delivery test is claimed once and duplicate calls do not resend', async () => {
   const claimed = new Set<string>(); let sends = 0;
-  const handler = createWatchdogHandler({ secret: 'secret', now: () => now,
+  const handler = createWatchdogHandler({ verifySecret: value => Promise.resolve(value === 'secret'), now: () => now,
     snapshot: () => Promise.resolve(snapshot),
     claim: incident => {
       const key = `${incident.kind}:${incident.key}`;
@@ -69,7 +69,7 @@ Deno.test('one safe delivery test is claimed once and duplicate calls do not res
 
 Deno.test('uncertain SMTP result is recorded and never automatically repeated', async () => {
   const claimed = new Set<string>(); let sends = 0; let state = '';
-  const handler = createWatchdogHandler({ secret: 'secret', now: () => now,
+  const handler = createWatchdogHandler({ verifySecret: value => Promise.resolve(value === 'secret'), now: () => now,
     snapshot: () => Promise.resolve({ ...snapshot,
       postingUncertain: { count: 1, ids: [id] } }),
     claim: incident => {

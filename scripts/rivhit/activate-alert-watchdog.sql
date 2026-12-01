@@ -1,6 +1,6 @@
--- Run only after 202612010001, rivhit-alert-watchdog deployment, and secure
--- installation of the same narrow random secret in Supabase Edge and Vault
--- under the name rivhit_alert_watchdog_secret. Never paste the secret here.
+-- Run only after 202612010001 and 202612010002, watchdog deployment,
+-- and secure installation of the narrow random secret in Vault under
+-- rivhit_alert_watchdog_secret. The Edge function reads only its digest.
 SELECT cron.schedule('rivhit-alert-watchdog', '*/5 * * * *', $job$
   SELECT net.http_post(
     url := 'https://divzxsynczeifkpnpupl.supabase.co/functions/v1/rivhit-alert-watchdog',
