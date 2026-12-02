@@ -18,7 +18,8 @@ export function servicePreflightAllowed(body: Record<string, unknown>, token: st
 
 /** Read-only provider check from the same Edge network path as document issuance. */
 export async function checkWalkinCustomer(config: { apiKey: string; apiUser: string },
-  fetcher: typeof fetch = fetch): Promise<{ reachable: boolean; customerMatched: boolean }> {
+  fetcher: typeof fetch = fetch): Promise<{ reachable: boolean; customerMatched: boolean;
+    providerResult?: string; responseFields?: string[] }> {
   if (!config.apiKey?.trim() || !config.apiUser?.trim())
     return { reachable: false, customerMatched: false };
   try {
@@ -29,8 +30,11 @@ export async function checkWalkinCustomer(config: { apiKey: string; apiUser: str
     const raw = await response.text();
     if (!response.ok || raw.length > 16_384) return { reachable: false, customerMatched: false };
     const body = JSON.parse(raw) as Record<string, unknown>;
-    return { reachable: true, customerMatched: String(body.result) === "200" &&
-      String(body.customer_system_id) === "244923" };
+    const providerResult = String(body.result ?? "");
+    return { reachable: true, customerMatched: providerResult === "200" &&
+      String(body.customer_system_id) === "244923",
+      providerResult: /^[A-Za-z0-9_-]{1,24}$/.test(providerResult) ? providerResult : "unrecognized",
+      responseFields: Object.keys(body).filter(key => /^[a-z_]{1,40}$/.test(key)).slice(0, 16) };
   } catch {
     return { reachable: false, customerMatched: false };
   }
