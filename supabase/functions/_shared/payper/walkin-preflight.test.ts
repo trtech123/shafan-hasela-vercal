@@ -29,7 +29,8 @@ describe("walk-in Payper read-only preflight", () => {
     });
     expect(await checkWalkinCustomer({ apiKey: "existing-key", apiUser: "existing-user" },
       fetcher as typeof fetch)).toEqual({ reachable: true, customerMatched: true,
-        providerResult: "200", responseFields: ["result", "customer_system_id", "name"] });
+        providerResult: "200", responseFields: ["result", "customer_system_id", "name"],
+        rejectionClass: "none" });
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
   test("fails closed on a different card, missing credentials or provider error", async () => {
@@ -38,7 +39,7 @@ describe("walk-in Payper read-only preflight", () => {
     const error = vi.fn(async () => new Response("Unauthorized", { status: 401 }));
     expect(await checkWalkinCustomer({ apiKey: "key", apiUser: "user" }, wrong as typeof fetch))
       .toEqual({ reachable: true, customerMatched: false, providerResult: "200",
-        responseFields: ["result", "customer_system_id"] });
+        responseFields: ["result", "customer_system_id"], rejectionClass: "none" });
     expect(await checkWalkinCustomer({ apiKey: "key", apiUser: "user" }, error as typeof fetch))
       .toEqual({ reachable: false, customerMatched: false });
     expect(await checkWalkinCustomer({ apiKey: "", apiUser: "user" }, wrong as typeof fetch))
@@ -47,9 +48,10 @@ describe("walk-in Payper read-only preflight", () => {
   });
   test("reports only safe diagnostic metadata for a provider rejection", async () => {
     const rejected = vi.fn(async () => new Response(JSON.stringify({ result: "401",
-      message: "sensitive provider text", customer_email: "private@example.invalid" }), { status: 200 }));
+      description: "IP address is not allowed; private@example.invalid",
+      customer_email: "private@example.invalid" }), { status: 200 }));
     expect(await checkWalkinCustomer({ apiKey: "key", apiUser: "user" }, rejected as typeof fetch))
       .toEqual({ reachable: true, customerMatched: false, providerResult: "401",
-        responseFields: ["result", "message", "customer_email"] });
+        responseFields: ["result", "description", "customer_email"], rejectionClass: "ip_restricted" });
   });
 });
