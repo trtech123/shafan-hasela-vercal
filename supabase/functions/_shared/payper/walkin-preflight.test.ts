@@ -1,5 +1,17 @@
 import { describe, expect, test, vi } from "vitest";
-import { checkWalkinCustomer } from "./walkin-preflight.ts";
+import { checkWalkinCustomer, servicePreflightAllowed } from "./walkin-preflight.ts";
+
+test("service key can invoke only the exact read-only probe", () => {
+  expect(servicePreflightAllowed({ action: "walkin_provider_preflight" }, "service", "service"))
+    .toBe(true);
+  expect(servicePreflightAllowed({ action: "collect" }, "service", "service")).toBe(false);
+  expect(servicePreflightAllowed({ action: "walkin_provider_preflight", amount: 1 }, "service", "service"))
+    .toBe(false);
+  expect(servicePreflightAllowed({ action: "walkin_provider_preflight" }, "other", "service"))
+    .toBe(false);
+  expect(servicePreflightAllowed({ action: "walkin_provider_preflight" }, "", ""))
+    .toBe(false);
+});
 
 describe("walk-in Payper read-only preflight", () => {
   test("calls only customer details with the existing credentials and returns no customer data", async () => {

@@ -2,7 +2,8 @@ import { pilotCashAllowed } from "./walkin-pilot.ts";
 
 /** A cash sale must not be recorded when its documented receipt route is unconfigured. */
 export function walkinCashBroadAllowed(read: (name: string) => string | undefined): boolean {
-  return read("PAYPER_WALKIN_ENABLED") === "true" && read("PAYPER_WALKIN_CASH_ENABLED") === "true" &&
+  return read("PAYPER_WALKIN_CONNECTIVITY_VERIFIED") === "true" &&
+    read("PAYPER_WALKIN_ENABLED") === "true" && read("PAYPER_WALKIN_CASH_ENABLED") === "true" &&
     read("PAYPER_WALKIN_CUSTOMER_LINK_VERIFIED") === "true" &&
     read("PAYPER_WALKIN_CASH_GENERAL_ACCESS_ENABLED") === "true" &&
     read("PAYPER_WALKIN_CASH_DIRECT_ENABLED") === "true" &&
@@ -11,7 +12,8 @@ export function walkinCashBroadAllowed(read: (name: string) => string | undefine
 }
 
 export function walkinCashRoute(actorId: string, read: (name: string) => string | undefined): "wrapper" | "direct" | null {
-  if (read("PAYPER_WALKIN_ENABLED") !== "true" || read("PAYPER_WALKIN_CASH_ENABLED") !== "true" ||
+  if (read("PAYPER_WALKIN_CONNECTIVITY_VERIFIED") !== "true" ||
+    read("PAYPER_WALKIN_ENABLED") !== "true" || read("PAYPER_WALKIN_CASH_ENABLED") !== "true" ||
     !actorId) return null;
   const wrapper = read("PAYPER_WALKIN_CASH_WRAPPER_ENABLED") === "true";
   const direct = read("PAYPER_WALKIN_CASH_DIRECT_ENABLED") === "true";
@@ -36,7 +38,8 @@ export function walkinCashCollectionAllowed(actorId: string,
 
 /** Card dispatch has its own pilot and broad-access gates; cash activation cannot open it. */
 export function walkinCardAllowed(actorId: string, read: (name: string) => string | undefined): boolean {
-  if (read("PAYPER_WALKIN_ENABLED") !== "true" || read("PAYPER_WALKIN_CARD_ENABLED") !== "true" ||
+  if (read("PAYPER_WALKIN_CONNECTIVITY_VERIFIED") !== "true" ||
+    read("PAYPER_WALKIN_ENABLED") !== "true" || read("PAYPER_WALKIN_CARD_ENABLED") !== "true" ||
     !read("PAYPER_DIRECT_API_KEY")?.trim() || !read("PAYPER_DIRECT_API_USER")?.trim()) return false;
   if (read("PAYPER_WALKIN_CUSTOMER_LINK_VERIFIED") === "true" &&
     read("PAYPER_WALKIN_CARD_GENERAL_ACCESS_ENABLED") === "true") return true;

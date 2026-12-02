@@ -1,5 +1,10 @@
 const url = "https://app.payper.co.il/api/get_customer_details";
 
+/** A service-role invocation is limited to the exact read-only diagnostic action. */
+export const servicePreflightAllowed = (body: Record<string, unknown>, token: string, serviceKey: string) =>
+  !!serviceKey && token === serviceKey && Object.keys(body).length === 1 &&
+  body.action === "walkin_provider_preflight";
+
 /** Read-only provider check from the same Edge network path as document issuance. */
 export async function checkWalkinCustomer(config: { apiKey: string; apiUser: string },
   fetcher: typeof fetch = fetch): Promise<{ reachable: boolean; customerMatched: boolean }> {

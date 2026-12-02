@@ -9,7 +9,7 @@ import { walkinCardAllowed, walkinCashBroadAllowed, walkinCashCollectionAllowed,
 import { pilotCashAllowed, pilotCashRequestKey, pilotCashSaleMatches } from
   "../_shared/payper/walkin-pilot.ts";
 import { walkinWrapperOutcome } from "../_shared/payper/walkin-wrapper-outcome.ts";
-import { checkWalkinCustomer } from "../_shared/payper/walkin-preflight.ts";
+import { checkWalkinCustomer, servicePreflightAllowed } from "../_shared/payper/walkin-preflight.ts";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const required = (name: string) => {
@@ -29,7 +29,18 @@ Deno.serve(async request => {
     const raw = await request.text();
     if (raw.length > 16_384) throw new PaymentHttpError(413, "body_too_large");
     const body = JSON.parse(raw) as Record<string, unknown>;
-    const client = createClient(required("SUPABASE_URL"), required("SUPABASE_SERVICE_ROLE_KEY"),
+    const serviceRoleKey = required("SUPABASE_SERVICE_ROLE_KEY");
+    // The project operator can run this read-only probe without impersonating a cashier.
+    // The service key is accepted for this exact action only; all collection actions
+    // continue through user authentication and role checks below.
+    if (token === serviceRoleKey) {
+      if (!servicePreflightAllowed(body, token, serviceRoleKey))
+        throw new PaymentHttpError(403, "forbidden");
+      const result = await checkWalkinCustomer({ apiKey: Deno.env.get("PAYPER_DIRECT_API_KEY") ?? "",
+        apiUser: Deno.env.get("PAYPER_DIRECT_API_USER") ?? "" });
+      return paymentJson(result, 200, cors);
+    }
+    const client = createClient(required("SUPABASE_URL"), serviceRoleKey,
       { auth: { autoRefreshToken: false, persistSession: false } });
     const { data: identity, error: authError } = await client.auth.getUser(token);
     if (authError || !identity.user) throw new PaymentHttpError(401, "invalid_session");

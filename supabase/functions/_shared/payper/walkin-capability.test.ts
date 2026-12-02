@@ -5,6 +5,7 @@ import { noncardCollectionAllowed } from "./noncard.ts";
 
 const actor = "11111111-1111-4111-8111-111111111111";
 const ready: Record<string, string> = {
+  PAYPER_WALKIN_CONNECTIVITY_VERIFIED: "true",
   PAYPER_WALKIN_ENABLED: "true",
   PAYPER_WALKIN_CASH_ENABLED: "true",
   PAYPER_WALKIN_TEST_ACTOR_ID: actor,
@@ -20,6 +21,8 @@ test('walk-in card requires an isolated pilot or verified broad-access gate', ()
   const allowed = (values: Record<string, string>, id = actor) =>
     walkinCardAllowed(id, name => values[name]);
   expect(allowed(card)).toBe(false);
+  expect(allowed({ ...card, PAYPER_WALKIN_CONNECTIVITY_VERIFIED: 'false',
+    PAYPER_WALKIN_CARD_PILOT_ENABLED: 'true' })).toBe(false);
   expect(allowed({ ...card, PAYPER_WALKIN_CARD_PILOT_ENABLED: 'true' })).toBe(true);
   expect(allowed({ ...card, PAYPER_WALKIN_CARD_PILOT_ENABLED: 'true' },
     '22222222-2222-4222-8222-222222222222')).toBe(false);
@@ -38,7 +41,7 @@ describe("walk-in cash server gate", () => {
     expect(enabled({ ...ready, PAYPER_NONCARD_COLLECTION_ENABLED: "false" })).toBe(true);
   });
   test.each([
-    "PAYPER_WALKIN_ENABLED", "PAYPER_WALKIN_CASH_ENABLED",
+    "PAYPER_WALKIN_CONNECTIVITY_VERIFIED", "PAYPER_WALKIN_ENABLED", "PAYPER_WALKIN_CASH_ENABLED",
     "PAYPER_DIRECT_API_KEY",
     "PAYPER_DIRECT_API_USER",
     "PAYPER_WALKIN_CASH_DIRECT_ENABLED",
