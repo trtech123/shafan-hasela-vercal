@@ -2,14 +2,19 @@ import { describe, expect, test, vi } from "vitest";
 import { checkWalkinCustomer, servicePreflightAllowed } from "./walkin-preflight.ts";
 
 test("service key can invoke only the exact read-only probe", () => {
-  expect(servicePreflightAllowed({ action: "walkin_provider_preflight" }, "service", "service"))
+  const url = "https://divzxsynczeifkpnpupl.supabase.co";
+  const jwt = (claims: Record<string, unknown>) => `header.${btoa(JSON.stringify(claims))}.signature`;
+  const claims = { iss: "supabase", role: "service_role", ref: "divzxsynczeifkpnpupl", exp: 2000 };
+  expect(servicePreflightAllowed({ action: "walkin_provider_preflight" }, jwt(claims), url, 1000))
     .toBe(true);
-  expect(servicePreflightAllowed({ action: "collect" }, "service", "service")).toBe(false);
-  expect(servicePreflightAllowed({ action: "walkin_provider_preflight", amount: 1 }, "service", "service"))
+  expect(servicePreflightAllowed({ action: "collect" }, jwt(claims), url, 1000)).toBe(false);
+  expect(servicePreflightAllowed({ action: "walkin_provider_preflight", amount: 1 }, jwt(claims), url, 1000))
     .toBe(false);
-  expect(servicePreflightAllowed({ action: "walkin_provider_preflight" }, "other", "service"))
-    .toBe(false);
-  expect(servicePreflightAllowed({ action: "walkin_provider_preflight" }, "", ""))
+  expect(servicePreflightAllowed({ action: "walkin_provider_preflight" }, jwt({ ...claims,
+    role: "anon" }), url, 1000)).toBe(false);
+  expect(servicePreflightAllowed({ action: "walkin_provider_preflight" }, jwt({ ...claims,
+    ref: "other" }), url, 1000)).toBe(false);
+  expect(servicePreflightAllowed({ action: "walkin_provider_preflight" }, jwt(claims), url, 3000))
     .toBe(false);
 });
 

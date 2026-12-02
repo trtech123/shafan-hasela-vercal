@@ -33,9 +33,7 @@ Deno.serve(async request => {
     // The project operator can run this read-only probe without impersonating a cashier.
     // The service key is accepted for this exact action only; all collection actions
     // continue through user authentication and role checks below.
-    if (token === serviceRoleKey) {
-      if (!servicePreflightAllowed(body, token, serviceRoleKey))
-        throw new PaymentHttpError(403, "forbidden");
+    if (servicePreflightAllowed(body, token, required("SUPABASE_URL"))) {
       const result = await checkWalkinCustomer({ apiKey: Deno.env.get("PAYPER_DIRECT_API_KEY") ?? "",
         apiUser: Deno.env.get("PAYPER_DIRECT_API_USER") ?? "" });
       return paymentJson(result, 200, cors);

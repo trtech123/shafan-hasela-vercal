@@ -1,9 +1,20 @@
 const url = "https://app.payper.co.il/api/get_customer_details";
 
-/** A service-role invocation is limited to the exact read-only diagnostic action. */
-export const servicePreflightAllowed = (body: Record<string, unknown>, token: string, serviceKey: string) =>
-  !!serviceKey && token === serviceKey && Object.keys(body).length === 1 &&
-  body.action === "walkin_provider_preflight";
+/** JWT signature is verified by the Supabase gateway before this role check. */
+export function servicePreflightAllowed(body: Record<string, unknown>, token: string,
+  supabaseUrl: string, nowSeconds = Math.floor(Date.now() / 1000)): boolean {
+  if (Object.keys(body).length !== 1 || body.action !== "walkin_provider_preflight") return false;
+  try {
+    const host = new URL(supabaseUrl).hostname;
+    const ref = host.match(/^([a-z]{20})\.supabase\.co$/)?.[1];
+    const parts = token.split(".");
+    if (!ref || parts.length !== 3) return false;
+    const claims = JSON.parse(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/"))) as
+      Record<string, unknown>;
+    return claims.iss === "supabase" && claims.role === "service_role" &&
+      claims.ref === ref && Number.isSafeInteger(claims.exp) && Number(claims.exp) > nowSeconds;
+  } catch { return false; }
+}
 
 /** Read-only provider check from the same Edge network path as document issuance. */
 export async function checkWalkinCustomer(config: { apiKey: string; apiUser: string },
