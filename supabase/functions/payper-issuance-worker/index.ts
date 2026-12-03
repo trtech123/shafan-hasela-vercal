@@ -49,7 +49,8 @@ Deno.serve(async (request) => {
       if (walkin) {
         // A marked walk-in payment can never fall through to the legacy
         // Pelecard wrapper, even if this new route is disabled or misconfigured.
-        if (Deno.env.get("PAYPER_WALKIN_ENABLED") !== "true" ||
+        if (Deno.env.get("PAYPER_WALKIN_CONNECTIVITY_VERIFIED") !== "true" ||
+          Deno.env.get("PAYPER_WALKIN_ENABLED") !== "true" ||
           Deno.env.get("PAYPER_WALKIN_CARD_ENABLED") !== "true")
           return { processed: 0, succeeded: 0, held: 0 };
         const { data: walkinControl, error: controlError } = await client.from("payper_walkin_control")
