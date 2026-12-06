@@ -108,7 +108,16 @@ export async function dispatchWalkinInvoiceReceipt(body: ReturnType<typeof build
       return { state: "succeeded", documentNumber: result.document_id,
         documentSystemId: result.document_system_id as number, documentUrl: result.document_link,
         automaticRetryAllowed: false };
-    return { state: "reconciliation_required", safeCode: "payper_direct_response_uncertain",
+    const providerCode = typeof result.result === "string" || typeof result.result === "number"
+      ? String(result.result) : "";
+    const safeCode = !response.ok || providerCode !== "200"
+      ? `payper_direct_http_${response.status}_result_${/^[0-9]{1,6}$/.test(providerCode) ? providerCode : "other"}`
+      : typeof result.document_id !== "string" || !/^[0-9]+(?:-[0-9]+)?$/.test(result.document_id)
+      ? `payper_direct_http_${response.status}_invalid_document_number`
+      : !Number.isSafeInteger(result.document_system_id) || Number(result.document_system_id) <= 0
+      ? `payper_direct_http_${response.status}_invalid_document_system_id`
+      : `payper_direct_http_${response.status}_invalid_document_url`;
+    return { state: "reconciliation_required", safeCode,
       automaticRetryAllowed: false };
   } catch {
     return { state: "reconciliation_required", safeCode: "payper_direct_transport_uncertain",

@@ -55,10 +55,32 @@ describe("direct Payper walk-in invoice-receipt", () => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify({ result: "147", description: "duplicate" }), { status: 400 }));
     const outcome = await dispatchWalkinInvoiceReceipt(body,
       { ...config, reservationId: "reserved", enabled: true, fetcher });
-    expect(outcome).toMatchObject({ state: "reconciliation_required", automaticRetryAllowed: false });
+    expect(outcome).toMatchObject({ state: "reconciliation_required",
+      safeCode: "payper_direct_http_400_result_147", automaticRetryAllowed: false });
+    expect(JSON.stringify(outcome)).not.toContain("duplicate");
     expect(fetcher).toHaveBeenCalledTimes(1);
     await expect(dispatchWalkinInvoiceReceipt(body,
       { ...config, reservationId: "", enabled: true, fetcher })).rejects.toThrow("walkin_reservation_required");
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+  it("keeps malformed success evidence as a safe diagnostic without leaking the response", async () => {
+    const body = buildWalkinInvoiceReceipt(source(), config);
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ result: "200", document_id: "200123",
+      document_system_id: 3650001, document_link: "https://evil.example/secret?key=private" }),
+    { status: 200 }));
+    const outcome = await dispatchWalkinInvoiceReceipt(body,
+      { ...config, reservationId: "reserved", enabled: true, fetcher });
+    expect(outcome).toEqual({ state: "reconciliation_required",
+      safeCode: "payper_direct_http_200_invalid_document_url", automaticRetryAllowed: false });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+  it("never records untrusted provider error text", async () => {
+    const body = buildWalkinInvoiceReceipt(source(), config);
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ result: "key=private", detail: "customer PII" }),
+      { status: 403 }));
+    const outcome = await dispatchWalkinInvoiceReceipt(body,
+      { ...config, reservationId: "reserved", enabled: true, fetcher });
+    expect(outcome).toEqual({ state: "reconciliation_required",
+      safeCode: "payper_direct_http_403_result_other", automaticRetryAllowed: false });
   });
 });
