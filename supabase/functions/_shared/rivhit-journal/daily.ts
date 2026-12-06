@@ -104,7 +104,7 @@ export async function runDailyRivhitBatch(dependencies: {
       const ids = sources.map(source => source.id);
       try {
         await dependencies.store.stageDaily(sources, group.mapping,
-          (dependencies.uuid ?? crypto.randomUUID)(), postingDay);
+          dependencies.uuid ? dependencies.uuid() : crypto.randomUUID(), postingDay);
         result.staged++;
       } catch {
         const committed = await dependencies.store.batchForSources(ids);

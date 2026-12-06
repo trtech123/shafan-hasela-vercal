@@ -56,6 +56,21 @@ describe('daily aggregated Rivhit posting', () => {
     expect(process).not.toHaveBeenCalled();
   });
 
+  test('uses a valid batch ID when cron does not inject a UUID generator', async () => {
+    const store = { closingWindowOpen: vi.fn().mockResolvedValue('2026-11-24'),
+      listDailyEligible: vi.fn().mockResolvedValue([source(1, 118)]),
+      stageDaily: vi.fn().mockResolvedValue('entry-1'),
+      deferMany: vi.fn(), batchForSources: vi.fn(),
+      listReady: vi.fn().mockResolvedValue([]), listPending: vi.fn().mockResolvedValue([]) };
+    const result = await runDailyRivhitBatch({ store, process: vi.fn(),
+      reconcile: vi.fn(), mappings: [mapping], ingestionEnabled: true,
+      postingEnabled: false });
+    expect(result).toEqual({ staged: 1, processed: 0, reconciled: 0, blocked: 0 });
+    expect(store.stageDaily).toHaveBeenCalledTimes(1);
+    expect(store.stageDaily.mock.calls[0][2]).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  });
+
   test('groups by site and method; posts only claimed batch entries once', async () => {
     const cash = { ...source(3, 118), source_facts: {
       ...source(3, 118).source_facts, provider: 'manual_cash' } };
