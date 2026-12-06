@@ -5,8 +5,10 @@ BEGIN;
 
 CREATE TABLE public.rivhit_late_single_batch_release (
   singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
-  batch_id uuid NOT NULL UNIQUE REFERENCES public.rivhit_daily_journal_batches(id) ON DELETE RESTRICT,
-  entry_id uuid NOT NULL UNIQUE REFERENCES public.rivhit_journal_entries(id) ON DELETE RESTRICT,
+  batch_id uuid NOT NULL UNIQUE REFERENCES public.rivhit_daily_journal_batches(id) ON DELETE RESTRICT
+    CHECK (batch_id = 'c4a9a83f-b71c-4536-9e18-93417abdc208'::uuid),
+  entry_id uuid NOT NULL UNIQUE REFERENCES public.rivhit_journal_entries(id) ON DELETE RESTRICT
+    CHECK (entry_id = '2ffe6e64-c46e-4393-b4ef-931a2c6d9dd6'::uuid),
   release_day date NOT NULL,
   created_at timestamptz NOT NULL DEFAULT pg_catalog.clock_timestamp()
 );

@@ -3,9 +3,9 @@ import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 
 const db = new PGlite();
-const oldBatch = '00000000-0000-4000-8000-000000000001';
+const oldBatch = 'c4a9a83f-b71c-4536-9e18-93417abdc208';
 const currentBatch = '00000000-0000-4000-8000-000000000002';
-const oldEntry = '00000000-0000-4000-8000-000000000011';
+const oldEntry = '2ffe6e64-c46e-4393-b4ef-931a2c6d9dd6';
 const currentEntry = '00000000-0000-4000-8000-000000000012';
 const payload = JSON.stringify({ sort_code: 107, customer_id_debit: 51929,
   customer_id_credit: 51932, amount: 1 });
@@ -74,6 +74,11 @@ try {
     (batch_id,entry_id,release_day) VALUES ('${oldBatch}','${oldEntry}','2026-12-06')`);
   await assert.rejects(db.exec(`INSERT INTO rivhit_late_single_batch_release
     (batch_id,entry_id,release_day) VALUES ('${currentBatch}','${currentEntry}','2026-12-06')`));
+  await db.exec('DELETE FROM rivhit_late_single_batch_release');
+  await assert.rejects(db.exec(`INSERT INTO rivhit_late_single_batch_release
+    (batch_id,entry_id,release_day) VALUES ('${currentBatch}','${currentEntry}','2026-12-06')`));
+  await db.exec(`INSERT INTO rivhit_late_single_batch_release
+    (batch_id,entry_id,release_day) VALUES ('${oldBatch}','${oldEntry}','2026-12-06')`);
   assert.equal(await allowed(oldBatch, oldEntry, testTime), true);
   assert.equal(await allowed(oldBatch, currentEntry, testTime), false);
   assert.equal(await allowed(oldBatch, oldEntry, '2026-12-06T20:59:59Z'), false);
