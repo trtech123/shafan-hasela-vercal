@@ -45,8 +45,11 @@ export function createPhysicalHttpHandler(deps) {
           (!deps.acceptanceOrderId || body.orderId === deps.acceptanceOrderId) && (direct
           ? directDispatchReady(deps)
           : deps.hostedInitEnabled === true);
+        const walkinReady = deps.walkinEnabled === true && direct && ready &&
+          await deps.repository.walkinReady();
         return json({ visible, ready, route: direct ? 'direct' : 'hosted',
-          registerReady: Boolean(registerReady) }, 200);
+          registerReady: Boolean(registerReady),
+          ...(deps.walkinEnabled === true ? { walkinReady: Boolean(walkinReady) } : {}) }, 200);
       }
       if (!canCollect && !['status', 'verify', 'cancel'].includes(body.action))
         return json({ error: 'forbidden' }, 403);
@@ -56,6 +59,8 @@ export function createPhysicalHttpHandler(deps) {
         if (!deps.enabled) return json({ error: 'physical_disabled' }, 503);
         if (deps.acceptanceOrderId) return json({ error: 'physical_acceptance_order_only' }, 503);
         if (deps.posEnabled !== true) return json({ error: 'physical_pos_site_required' }, 503);
+        if (body.billing?.kind === 'walkin' && deps.walkinEnabled !== true)
+          return json({ error: 'physical_walkin_disabled' }, 503);
         if (deps.directUiEnabled === true && !directDispatchReady(deps))
           return json({ error: 'physical_direct_disabled' }, 503);
         if (Object.keys(body).sort().join(',') !== 'action,billing,cart,requestKey,workstationCode' ||

@@ -18,6 +18,7 @@ export function createPhysicalRuntime(env, overrides = {}) {
   const posEnabled = env.PELECARD_PHYSICAL_POS_ENABLED === 'true' &&
     config.enabled && config.dispatchEnabled && config.payperEnabled &&
     cloudWorkerEnabled && directUiEnabled;
+  const walkinEnabled = posEnabled && env.PELECARD_PHYSICAL_WALKIN_ENABLED === 'true';
   const repository = createPhysicalRepository(database, { verifyStandaloneSite: posEnabled });
   const authClient = overrides.authClient ?? createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY,
     { auth: { autoRefreshToken: false, persistSession: false } });
@@ -35,6 +36,7 @@ export function createPhysicalRuntime(env, overrides = {}) {
     hostedInitEnabled: config.hostedInitEnabled, hostedUrls: config.hostedUrls,
     enabled: config.enabled, dispatchEnabled: config.dispatchEnabled,
     payperEnabled: config.payperEnabled,
+    walkinEnabled,
     acceptanceOrderId: config.acceptanceOrderId,
     acceptanceAmountMinor: config.acceptanceAmountMinor,
     acceptanceRegister: config.acceptanceRegister,
@@ -43,7 +45,7 @@ export function createPhysicalRuntime(env, overrides = {}) {
     merchantTerminal: config.terminalNumber });
   return {
     enabled: config.enabled, dispatchEnabled: config.dispatchEnabled,
-    payperEnabled: config.payperEnabled, cloudWorkerEnabled, directUiEnabled, posEnabled, enqueueDirect,
+    payperEnabled: config.payperEnabled, cloudWorkerEnabled, directUiEnabled, posEnabled, walkinEnabled, enqueueDirect,
     acceptanceOrderId: config.acceptanceOrderId,
     allowedRegisters: config.allowedRegisters,
     acceptanceAmountMinor: config.acceptanceAmountMinor,

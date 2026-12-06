@@ -46,21 +46,33 @@ Deno.serve(async (request) => {
       const { data: walkin, error: walkinError } = await client.from("pos_walkin_payments")
         .select("customer_system_id").eq("payment_id", selectedPaymentId).maybeSingle();
       if (walkinError) throw new Error("walkin_source_unavailable");
-      if (walkin) {
+      const { data: physicalWalkin, error: physicalError } = await client.from("physical_walkin_payments")
+        .select("customer_system_id").eq("payment_id", selectedPaymentId).maybeSingle();
+      if (physicalError || (walkin && physicalWalkin)) throw new Error("walkin_source_unavailable");
+      if (walkin || physicalWalkin) {
         // A marked walk-in payment can never fall through to the legacy
         // Pelecard wrapper, even if this new route is disabled or misconfigured.
         if (Deno.env.get("PAYPER_WALKIN_CONNECTIVITY_VERIFIED") !== "true" ||
           Deno.env.get("PAYPER_WALKIN_ENABLED") !== "true" ||
-          Deno.env.get("PAYPER_WALKIN_CARD_ENABLED") !== "true")
+          (physicalWalkin ? Deno.env.get("PAYPER_PHYSICAL_WALKIN_ENABLED") !== "true" :
+            Deno.env.get("PAYPER_WALKIN_CARD_ENABLED") !== "true"))
           return { processed: 0, succeeded: 0, held: 0 };
         const { data: walkinControl, error: controlError } = await client.from("payper_walkin_control")
           .select("enabled,customer_system_id").eq("singleton", true).single();
         if (controlError || !walkinControl?.enabled ||
-          walkinControl.customer_system_id !== walkin.customer_system_id)
+          walkinControl.customer_system_id !== (physicalWalkin ?? walkin).customer_system_id)
           return { processed: 0, succeeded: 0, held: 0 };
+        if (physicalWalkin) {
+          const { data: physicalControl, error: physicalControlError } =
+            await client.from("physical_walkin_control").select("enabled,customer_system_id")
+              .eq("singleton", true).single();
+          if (physicalControlError || !physicalControl?.enabled ||
+            physicalControl.customer_system_id !== physicalWalkin.customer_system_id)
+            return { processed: 0, succeeded: 0, held: 0 };
+        }
         const config = { apiKey: required("PAYPER_DIRECT_API_KEY"),
           apiUser: required("PAYPER_DIRECT_API_USER"),
-          customerSystemId: Number(walkin.customer_system_id) };
+          customerSystemId: Number((physicalWalkin ?? walkin).customer_system_id) };
         const ledger = createPayperLedger(client, true);
         const lookup = createPelecardPayperProvider({ credentials: {
           terminalNumber: required("PELECARD_TERMINAL"), user: required("PELECARD_USER"),
@@ -71,9 +83,17 @@ Deno.serve(async (request) => {
           targetPaymentId: selectedPaymentId,
           holdFailure: ledger.holdFailure,
           issue: id => issueWalkinDocument(id, {
-            config, lookup,
+            config, lookup: physicalWalkin
+              ? (transactionId: string) => {
+                  // The physical provider's authenticated EMV lookup already
+                  // established this persisted transaction before finalization.
+                  if (!/^[1-9][0-9]{0,19}$/.test(transactionId))
+                    throw new Error("physical_walkin_record_unavailable");
+                  return Promise.resolve(transactionId);
+                } : lookup,
             freeze: async paymentId => {
-              const { data: facts, error } = await client.rpc("freeze_walkin_payper_source",
+              const { data: facts, error } = await client.rpc(physicalWalkin
+                ? "freeze_physical_walkin_payper_source" : "freeze_walkin_payper_source",
                 { p_payment_id: paymentId });
               if (error || !facts) throw new Error("walkin_freeze_source_failed");
               return facts;
@@ -81,7 +101,8 @@ Deno.serve(async (request) => {
             reserve: ledger.reserveDispatch,
             dispatch: (body, options) => dispatchWalkinInvoiceReceipt(body, options),
             record: async (paymentId, outcome) => {
-              const { error } = await client.rpc("record_walkin_payper_outcome", {
+              const { error } = await client.rpc(physicalWalkin
+                ? "record_physical_walkin_payper_outcome" : "record_walkin_payper_outcome", {
                 p_payment_id: paymentId, p_state: outcome.state,
                 p_document_number: outcome.state === "succeeded" ? outcome.documentNumber : null,
                 p_document_system_id: outcome.state === "succeeded" ? outcome.documentSystemId : null,

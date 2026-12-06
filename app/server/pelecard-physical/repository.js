@@ -58,6 +58,15 @@ export function createPhysicalRepository(database, { verifyStandaloneSite = fals
       `);
       return rows;
     },
+    async walkinReady() {
+      const { rows } = await database.query(`
+        SELECT c.enabled AND c.customer_system_id=244923 AND c.activated_at IS NOT NULL
+          AND w.enabled AND w.customer_system_id=244923 AS ready
+        FROM public.physical_walkin_control c
+        JOIN public.payper_walkin_control w ON w.singleton=c.singleton
+        WHERE c.singleton=true`);
+      return rows?.length === 1 && rows[0].ready === true;
+    },
     calculateCart: (cart, actorRole) =>
       createPhysicalCartCalculator(database, actorRole, verifyStandaloneSite)(cart),
     async reserve({ actorId, workstationId, requestKey, register: assigned, amountMinor, items, discount, billing, site }) {
@@ -74,6 +83,24 @@ export function createPhysicalRepository(database, { verifyStandaloneSite = fals
       const result = single(await database.query(
         'SELECT public.reserve_physical_payment($1::uuid,$2::uuid,$3::text,$4::integer,$5::jsonb,$6::jsonb) AS result',
         [actorId, requestKey, workstationId, amountMinor, snapshot, billingSnapshot(billing)]));
+      if (!result || result.registerNumber !== assigned || !uuid.test(result.paymentId))
+        throw new Error('physical_reservation_mismatch');
+      return { id: result.paymentId, register: result.registerNumber,
+        amountMinor, state: result.state };
+    },
+    async reserveWalkin({ actorId, workstationId, requestKey, register: assigned, amountMinor, items, discount, site }) {
+      if (!uuid.test(actorId) || !uuid.test(requestKey) || !register.test(assigned) ||
+        !Number.isSafeInteger(amountMinor) || amountMinor < 1 || amountMinor > 2_147_483_647)
+        throw new Error('physical_reservation_invalid');
+      const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+        timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit',
+      }).formatToParts(new Date()).map(part => [part.type, part.value]));
+      const snapshot = { schema_version: 1, items, discount,
+        site: requireAccountingSite(site), linked_order_info: null,
+        sale_date: `${parts.year}-${parts.month}-${parts.day}` };
+      const result = single(await database.query(
+        'SELECT public.reserve_physical_walkin_payment($1::uuid,$2::uuid,$3::text,$4::integer,$5::jsonb) AS result',
+        [actorId, requestKey, workstationId, amountMinor, snapshot]));
       if (!result || result.registerNumber !== assigned || !uuid.test(result.paymentId))
         throw new Error('physical_reservation_mismatch');
       return { id: result.paymentId, register: result.registerNumber,

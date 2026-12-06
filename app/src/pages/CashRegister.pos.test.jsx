@@ -15,7 +15,7 @@ vi.mock('@/api/supabaseClient',()=>({supabase:{from:table=>({select:()=>({eq:asy
 vi.mock('@/components/cashregister/ActivityGrid',()=>({default:({activities,onAdd})=><div>{activities.map(item=><button key={item.id} onClick={()=>onAdd(item)}>add service</button>)}</div>}));
 vi.mock('@/components/cashregister/ProductGrid',()=>({default:({products,onAdd})=><div>{products.map(item=><button key={item.id} onClick={()=>onAdd(item)}>add product</button>)}</div>}));
 vi.mock('@/components/cashregister/Cart',()=>({default:({onCheckout,onLinkOrder})=><div><button onClick={onCheckout}>checkout</button><button onClick={()=>onLinkOrder({id:orderId,order_number:'ORD-1'})}>link order</button></div>}));
-vi.mock('@/components/cashregister/PaymentScreen',()=>({default:({onPelecard,pelecardEnabled,onPhysicalTerminal,physicalTerminalVisible,physicalTerminalEnabled,physicalTerminalSelectable,onAccountingSiteChange})=><><button onClick={()=>onAccountingSiteChange('עכו')}>choose site</button><button disabled={!pelecardEnabled} onClick={()=>onPelecard({kind:'person',name:'Test Customer',identity:'123456782',email:'test@example.com'})}>Pelecard</button><button onClick={()=>onPelecard({kind:'walkin'})}>Unverified walkin credit</button>{physicalTerminalVisible&&<button disabled={!physicalTerminalSelectable} onClick={physicalTerminalEnabled?onPhysicalTerminal:()=>{}}>Physical</button>}</>}));
+vi.mock('@/components/cashregister/PaymentScreen',()=>({default:({onPelecard,pelecardEnabled,onPhysicalTerminal,physicalTerminalVisible,physicalTerminalEnabled,physicalTerminalSelectable,physicalWalkinEnabled,onAccountingSiteChange})=><><button onClick={()=>onAccountingSiteChange('עכו')}>choose site</button><button disabled={!pelecardEnabled} onClick={()=>onPelecard({kind:'person',name:'Test Customer',identity:'123456782',email:'test@example.com'})}>Pelecard</button><button onClick={()=>onPelecard({kind:'walkin'})}>Unverified walkin credit</button>{physicalTerminalVisible&&<><button disabled={!physicalTerminalSelectable} onClick={physicalTerminalEnabled?onPhysicalTerminal:()=>{}}>Physical</button><button disabled={!physicalWalkinEnabled} onClick={()=>onPhysicalTerminal({kind:'walkin'})}>General physical</button></>}</>}));
 vi.mock('@/components/cashregister/ReceiptScreen',()=>({default:()=>null}));
 vi.mock('sonner',()=>({toast:{error:vi.fn()}}));
 vi.mock('@/payments/posPayments',async importOriginal=>({...(await importOriginal()),startPosCheckout:(...args)=>state.start(...args)}));
@@ -112,6 +112,33 @@ describe('Cash Register hosted routes',()=>{
       requestKey:expect.stringMatching(uuid),cart:{site:'עכו',lines:[{kind:'product',id:productId,qty:1}],discount:null}})));
     expect(state.physical).not.toHaveBeenCalled();
     expect(JSON.parse(localStorage.getItem('pelecard.physicalPending.v1'))).toMatchObject({mode:'direct',orderId:null});
+  });
+  test('general customer J4 is invisible to dispatch until both UI and server capability agree',async()=>{
+    vi.stubEnv('VITE_STANDALONE_CT20_ENABLED','true');
+    vi.stubEnv('VITE_PELECARD_PHYSICAL_ENABLED','true');
+    vi.stubEnv('VITE_PELECARD_PHYSICAL_DIRECT_ENABLED','true');
+    vi.stubEnv('VITE_PELECARD_PHYSICAL_WALKIN_ENABLED','true');
+    state.availability.mockResolvedValue({visible:true,ready:true,route:'direct',walkinReady:false});
+    state.direct.mockResolvedValue({state:'reserved',route:'direct',registerNumber:'004',amountMinor:100,saleId:null});
+    render(<CashRegister/>);await addVerifiedProduct();
+    fireEvent.click(screen.getByText('checkout'));fireEvent.click(screen.getByText('choose site'));
+    await waitFor(()=>expect(screen.getByText('General physical')).toBeDisabled());
+    expect(state.direct).not.toHaveBeenCalled();
+  });
+  test('verified general customer J4 passes only the general customer marker',async()=>{
+    vi.stubEnv('VITE_STANDALONE_CT20_ENABLED','true');
+    vi.stubEnv('VITE_PELECARD_PHYSICAL_ENABLED','true');
+    vi.stubEnv('VITE_PELECARD_PHYSICAL_DIRECT_ENABLED','true');
+    vi.stubEnv('VITE_PELECARD_PHYSICAL_WALKIN_ENABLED','true');
+    state.availability.mockResolvedValue({visible:true,ready:true,route:'direct',walkinReady:true});
+    state.direct.mockResolvedValue({state:'reserved',route:'direct',registerNumber:'004',amountMinor:100,saleId:null});
+    render(<CashRegister/>);await addVerifiedProduct();
+    fireEvent.click(screen.getByText('checkout'));fireEvent.click(screen.getByText('choose site'));
+    const button = await screen.findByText('General physical');
+    await waitFor(()=>expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await waitFor(()=>expect(state.direct).toHaveBeenCalledWith(expect.anything(),
+      expect.objectContaining({billing:{kind:'walkin'}})));
   });
   test('standalone product cart starts hosted checkout from the Pay click',async()=>{
     state.start.mockResolvedValue({canResume:true,redirectUrl:'https://gateway20.pelecard.biz/PaymentGW?transactionId=11111111-1111-4111-8111-111111111111'});

@@ -681,7 +681,7 @@ try {
     } catch (error) { overpayRejected = /physical_order_balance_mismatch/.test(error.message); }
     assert.equal(overpayRejected, true, 'physical reservation must enforce remaining balance');
     for (const [id, role] of [[operations, 'operations'], [outsider, 'instructor']]) {
-      let code;
+      let code, detail;
       try {
         await db.query(`SELECT public.reserve_physical_order_payment(
           $1,gen_random_uuid(),'GENERAL',$2,60000)`, [id, physicalOrder]);
@@ -1292,6 +1292,102 @@ try {
     assert.equal(cardSource.method,'card');
     assert.equal(cardSource.customerSystemId,244923);
     assert.equal(cardSource.approvalId,'mock-approval');
+  } finally { await db.exec('ROLLBACK'); }
+
+  current = 'physical walk-in reservation and role fences on combined schema';
+  await db.exec('BEGIN');
+  try {
+    const productId = '00000000-0000-4000-8000-000000008881';
+    const requestKey = '00000000-0000-4000-8000-000000008882';
+    const cart = JSON.stringify({ schema_version: 1, site: 'עכו', sale_date: '2026-12-06',
+      linked_order_info: null, items: [{ id: productId, name: 'Synthetic walk-in', qty: 1,
+        customPrice: 1 }], discount: null });
+    await db.query(`INSERT INTO public.products(id,name,price,site,status)
+      VALUES ($1,'Synthetic walk-in',1,'עכו','פעיל')`, [productId]);
+    await db.exec(`UPDATE public.physical_terminal_devices SET enabled=false,cash_register_code=NULL
+      WHERE register_number='003';
+      UPDATE public.physical_terminal_devices SET enabled=true,cash_register_code='GENERAL'
+      WHERE register_number='004';`);
+    const reserve = (actorId, key) => db.query(`SELECT public.reserve_physical_walkin_payment(
+      $1,$2,'GENERAL',100,$3::jsonb) AS value`, [actorId, key, cart]);
+    let blocked = false;
+    await db.exec('SAVEPOINT walkin_disabled');
+    try { await reserve(cashier, requestKey); }
+    catch (error) { blocked = /physical_walkin_disabled/.test(error.message); }
+    await db.exec('ROLLBACK TO SAVEPOINT walkin_disabled');
+    assert.equal(blocked, true, 'walk-in card is disabled by default at the database');
+    await db.exec(`UPDATE public.payper_walkin_control SET enabled=true,
+      customer_system_id=244923,activated_at=clock_timestamp()-interval '1 hour' WHERE singleton;
+      UPDATE public.physical_walkin_control SET enabled=true,
+      activated_at=clock_timestamp()-interval '1 hour' WHERE singleton;`);
+    for (const actorId of [operations, outsider]) {
+      let code, detail;
+      await db.exec('SAVEPOINT walkin_role');
+      try { await reserve(actorId, '00000000-0000-4000-8000-000000008883'); }
+      catch (error) { code = error.code; detail = error.message; }
+      await db.exec('ROLLBACK TO SAVEPOINT walkin_role');
+      assert.equal(code, '42501', `non-collecting roles cannot reserve through service authority: ${detail}`);
+    }
+    const payment = (await reserve(cashier, requestKey)).rows[0].value;
+    const repeated = (await reserve(cashier, requestKey)).rows[0].value;
+    assert.equal(payment.paymentId, repeated.paymentId, 'same request keeps one payment');
+    assert.equal((await db.query(`SELECT count(*)::int AS n FROM public.physical_walkin_payments
+      WHERE payment_id=$1 AND customer_system_id=244923`, [payment.paymentId])).rows[0].n, 1);
+    assert.equal((await db.query(`SELECT billing_snapshot FROM public.physical_payment_intents
+      WHERE payment_id=$1`, [payment.paymentId])).rows[0].billing_snapshot.kind, undefined,
+    'walk-in intent stores no invented buyer identity');
+    assert.equal((await db.query(`SELECT public.claim_physical_dispatch($1) AS claimed`,
+      [payment.paymentId])).rows[0].claimed, true);
+    assert.equal((await db.query(`SELECT public.claim_physical_dispatch($1) AS claimed`,
+      [payment.paymentId])).rows[0].claimed, false, 'J4 dispatch is one-shot');
+    const providerResult = JSON.stringify({ status: 'approved', intentId: payment.paymentId,
+      merchantTerminal: '2814926015', register: '004', amountMinor: 100,
+      transactionId: '8899001122', approvalId: '887766', uid: 'walkinuid8899' });
+    await db.query('SELECT public.observe_physical_result($1,$2::jsonb)',
+      [payment.paymentId, providerResult]);
+    const completed = (await db.query('SELECT public.finalize_physical_payment($1) AS value',
+      [payment.paymentId])).rows[0].value;
+    assert.equal(completed.state, 'succeeded');
+    assert.equal((await db.query(`SELECT count(*)::int AS n FROM public.sales
+      WHERE payment_transaction_id=$1`, [payment.paymentId])).rows[0].n, 1);
+    assert.deepEqual((await db.query(`SELECT state,reconciliation_code FROM public.payper_document_ledger
+      WHERE payment_id=$1`, [payment.paymentId])).rows[0],
+    { state: 'eligible', reconciliation_code: null },
+    'verified physical sale creates exactly one Payper obligation');
+    assert.equal((await db.query(`SELECT public.finalize_physical_payment($1) AS value`,
+      [payment.paymentId])).rows[0].value.saleId, completed.saleId,
+    'repeated finalization must return the same sale');
+    const source = (await db.query(`SELECT public.freeze_physical_walkin_payper_source($1) AS value`,
+      [payment.paymentId])).rows[0].value;
+    assert.equal(source.customerSystemId, 244923);
+    assert.equal(source.method, 'card');
+    assert.equal(source.amountMinor, 100);
+    assert.equal(source.pelecardTransactionId, '8899001122');
+    assert.equal((await db.query(`SELECT state FROM public.payper_document_ledger
+      WHERE payment_id=$1`, [payment.paymentId])).rows[0].state, 'source_frozen');
+    await db.exec(`UPDATE public.payper_dispatch_control SET enabled=true,
+      dispatch_mode='continuous' WHERE singleton`);
+    const reservation = (await db.query(`SELECT public.reserve_payper_dispatch($1,$2) AS value`,
+      [payment.paymentId, '8899001122'])).rows[0].value;
+    assert.ok(reservation, 'document dispatch is reserved once for the verified payment');
+    await db.query(`SELECT public.record_physical_walkin_payper_outcome(
+      $1,'reconciliation_required',NULL,NULL,NULL,'payper_direct_response_uncertain')`,
+    [payment.paymentId]);
+    assert.equal((await db.query(`SELECT state FROM public.payper_document_ledger
+      WHERE payment_id=$1`, [payment.paymentId])).rows[0].state, 'reconciliation_required');
+    await db.exec('SAVEPOINT repeat_document');
+    let retryBlocked = false;
+    try { await db.query(`SELECT public.reserve_payper_dispatch($1,$2)`,
+      [payment.paymentId, '8899001122']); }
+    catch { retryBlocked = true; }
+    await db.exec('ROLLBACK TO SAVEPOINT repeat_document');
+    assert.equal(retryBlocked, true, 'uncertain Payper response cannot dispatch a second document');
+    const privileges = (await db.query(`SELECT
+      has_function_privilege('authenticated',
+        'public.reserve_physical_walkin_payment(uuid,uuid,text,integer,jsonb)','EXECUTE') AS browser,
+      has_function_privilege('service_role',
+        'public.reserve_physical_walkin_payment(uuid,uuid,text,integer,jsonb)','EXECUTE') AS server`)).rows[0];
+    assert.deepEqual(privileges, { browser: false, server: true });
   } finally { await db.exec('ROLLBACK'); }
 
   const installed = (await db.query(`SELECT count(*)::int AS tables FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace

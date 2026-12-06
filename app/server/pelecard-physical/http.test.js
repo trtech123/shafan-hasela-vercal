@@ -38,6 +38,37 @@ test('authenticated prepare reserves a server-priced physical intent without dis
   assert.equal(s.calls[0][0], 'start');
   assert.equal(s.calls[0][1].actorId, actor.id);
 });
+test('walk-in physical preparation requires its own server gate before reservation', async () => {
+  const s = setup();
+  s.deps.posEnabled = true;
+  const body = { action: 'prepare', requestKey, workstationCode: 'FRONT_DESK',
+    cart: { lines: [{ kind: 'product', id: paymentId, qty: 1 }] }, billing: { kind: 'walkin' } };
+  const blocked = await createPhysicalHttpHandler(s.deps)(s.request(body));
+  assert.equal(blocked.status, 503);
+  assert.deepEqual(s.calls, []);
+  s.deps.walkinEnabled = true;
+  const prepared = await createPhysicalHttpHandler(s.deps)(s.request(body));
+  assert.equal(prepared.status, 201);
+  assert.deepEqual(s.calls[0][1].billing, { kind: 'walkin' });
+  for (const role of ['operations', 'instructor']) {
+    s.deps.authenticate = async () => ({ id: actor.id, role });
+    assert.equal((await createPhysicalHttpHandler(s.deps)(s.request(body))).status, 403);
+  }
+  assert.equal(s.calls.length, 1);
+});
+test('walk-in capability requires enabled server and accounting gate', async () => {
+  const s = setup();
+  Object.assign(s.deps, { directUiEnabled: true, enabled: true, posEnabled: true,
+    dispatchEnabled: true, payperEnabled: true, cloudWorkerEnabled: true,
+    workerMaxMs: 360000, walkinEnabled: true });
+  s.deps.repository.walkinReady = async () => false;
+  const handler = createPhysicalHttpHandler(s.deps);
+  assert.equal((await (await handler(s.request({ action: 'capability' }))).json()).walkinReady, false);
+  s.deps.repository.walkinReady = async () => true;
+  assert.equal((await (await handler(s.request({ action: 'capability' }))).json()).walkinReady, true);
+  s.deps.authenticate = async () => ({ id: actor.id, role: 'instructor' });
+  assert.equal((await (await handler(s.request({ action: 'capability' }))).json()).walkinReady, false);
+});
 test('standalone CT20 is blocked without a verified sale site while order collection remains available', async () => {
   const s = setup();
   s.deps.directUiEnabled = true;

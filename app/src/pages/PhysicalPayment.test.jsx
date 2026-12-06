@@ -86,6 +86,19 @@ describe('physical POS checkout', () => {
     await waitFor(() => expect(requestPhysicalPayment).toHaveBeenCalledWith(expect.anything(),
       { action: 'verify', requestKey }));
   });
+  test('a verified general-customer payment waits for its existing Payper obligation', async () => {
+    localStorage.setItem('pelecard.physicalPending.v1', JSON.stringify({
+      requestKey: '22222222-2222-4222-8222-222222222222', orderId: null, mode: 'direct' }));
+    vi.mocked(requestPhysicalPayment).mockImplementation(async (_client, body) =>
+      body.action === 'devices' ? [] : {
+        paymentId: '11111111-1111-4111-8111-111111111111', state: 'succeeded',
+        route: 'direct', amountMinor: 100, registerNumber: '004',
+        saleId: '33333333-3333-4333-8333-333333333333', documentState: 'eligible' });
+    render(<MemoryRouter initialEntries={['/payment/physical']}><PhysicalPayment /></MemoryRouter>);
+    expect(await screen.findByText(/ממתינים לאישור המסמך החשבונאי/)).toBeTruthy();
+    expect(screen.queryByText(/פרטי החשבונית דורשים התאמה/)).toBeNull();
+    expect(localStorage.getItem('pelecard.physicalPending.v1')).not.toBeNull();
+  });
   test('direct standalone visits return to the cashier without preparing a charge', async () => {
     vi.mocked(requestPhysicalPayment).mockImplementation(async (_client, body) => {
       if (body.action === 'devices') return [{ registerNumber: '004', model: 'CT20', label: 'Front CT20', workstationCode: 'FRONT_DESK' }];

@@ -76,6 +76,9 @@ export default function CashRegister() {
   const physicalRoute = import.meta.env.VITE_PELECARD_PHYSICAL_DIRECT_ENABLED === 'true' ? 'direct' : 'hosted';
   const physicalAllowed = physicalAvailability?.visible === true && physicalAvailability.route === physicalRoute;
   const physicalReady = physicalAllowed && physicalAvailability.ready === true;
+  const physicalWalkinReady = physicalReady && physicalRoute === 'direct' &&
+    import.meta.env.VITE_PELECARD_PHYSICAL_WALKIN_ENABLED === 'true' &&
+    physicalAvailability.walkinReady === true;
 
   useEffect(() => {
     if (collectionOrderId || screen !== 'payment' || !canPayPhysical ||
@@ -347,7 +350,7 @@ export default function CashRegister() {
   };
 
   const handlePhysicalStart = async billing => {
-    if (billing?.kind === 'walkin') return;
+    if (billing?.kind === 'walkin' && !physicalWalkinReady) return;
     if (!standalonePhysicalGate || !physicalReady ||
       import.meta.env.VITE_PELECARD_PHYSICAL_ENABLED !== 'true' ||
       !canPayPhysical || linkedOrder?.id || !canHostedCart) return;
@@ -431,6 +434,7 @@ export default function CashRegister() {
           check: noncardEnabled.check && accountingSite === standaloneSite && Boolean(standaloneSite) }}
         walkinCashEnabled={walkinCashEnabled && !linkedOrder?.id}
         walkinCardEnabled={walkinCardEnabled && !linkedOrder?.id}
+        physicalWalkinEnabled={physicalWalkinReady && !linkedOrder?.id}
         onPelecard={handlePelecardStart}
         pelecardBusy={digitalBusy}
         paymentError={paymentError || (!standaloneSite

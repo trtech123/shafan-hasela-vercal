@@ -76,6 +76,7 @@ export default function PaymentScreen({
   pelecardEnabled = false,
   walkinCashEnabled = false,
   walkinCardEnabled = false,
+  physicalWalkinEnabled = false,
   pelecardHint,
   manualSaleSaving = false,
   manualMethodsEnabled = true,
@@ -96,7 +97,7 @@ export default function PaymentScreen({
   const [check, setCheck] = useState({ ...emptyCheck, amount: String(total) });
   const [checkBilling, setCheckBilling] = useState({ kind: 'person', name: '', identity: '', email: '' });
   const [cashReceived, setCashReceived] = useState(String(total));
-  const walkinEnabled = walkinCashEnabled || walkinCardEnabled;
+  const walkinEnabled = walkinCashEnabled || walkinCardEnabled || physicalWalkinEnabled;
   const generalSelected = customerMode === 'general' && walkinEnabled;
   const identifiedBillingValid = billingReviewIssues(checkBilling).length === 0;
   const selectedUnavailable = (selectedMethod === CASH_METHOD && (!noncardEnabled.cash ||
@@ -106,7 +107,8 @@ export default function PaymentScreen({
     (selectedMethod === 'physical' && (!physicalTerminalEnabled ||
       (physicalDevices.length > 1 && !physicalWorkstation))) ||
     (generalSelected && selectedMethod !== CASH_METHOD &&
-      !(selectedMethod === 'digital' && walkinCardEnabled)) ||
+      !(selectedMethod === 'digital' && walkinCardEnabled) &&
+      !(selectedMethod === 'physical' && physicalWalkinEnabled)) ||
     (!generalSelected && ['digital', 'physical'].includes(selectedMethod) && !identifiedBillingValid) ||
     isUnverifiedTender(selectedMethod) ||
     (selectedMethod && selectedMethod !== 'digital' && selectedMethod !== 'physical' &&
@@ -136,9 +138,10 @@ export default function PaymentScreen({
       return onPelecard(generalSelected ? { kind: 'walkin' } : checkBilling);
     }
     if (selectedMethod === 'physical') {
-      if (generalSelected || !physicalTerminalEnabled || !identifiedBillingValid ||
+      if ((generalSelected && !physicalWalkinEnabled) || !physicalTerminalEnabled ||
+        (!generalSelected && !identifiedBillingValid) ||
         (physicalDevices.length > 1 && !physicalWorkstation)) return;
-      return onPhysicalTerminal(checkBilling);
+      return onPhysicalTerminal(generalSelected ? { kind: 'walkin' } : checkBilling);
     }
     if (generalSelected && selectedMethod !== CASH_METHOD) return;
     if (selectedMethod === SPLIT_METHOD) return enterSplit();
@@ -485,7 +488,8 @@ export default function PaymentScreen({
           {physicalTerminalVisible && (
             <button type="button" onClick={() => setSelectedMethod('physical')}
               aria-pressed={selectedMethod === 'physical'}
-              disabled={generalSelected || !physicalTerminalSelectable || pelecardBusy || manualSaleSaving}
+              disabled={(generalSelected && !physicalWalkinEnabled) ||
+                !physicalTerminalSelectable || pelecardBusy || manualSaleSaving}
               className={`w-full bg-gradient-to-l from-indigo-600 to-indigo-700 rounded-2xl p-5 flex items-center gap-4 text-right disabled:opacity-60 disabled:cursor-not-allowed ${selectedMethod === 'physical' ? 'ring-4 ring-white' : ''}`}>
               <CreditCard className="w-8 h-8 text-white" />
               <span><strong className="block text-lg">תשלום במסופון פיזי</strong>

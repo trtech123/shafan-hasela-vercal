@@ -72,6 +72,17 @@ test('physical action stays separate from hosted checkout when explicitly enable
   expect(onDigital).not.toHaveBeenCalled();
   expect(screen.getByText('הסכום נשלח אוטומטית למסופון המשויך לקופה')).toBeInTheDocument();
 });
+test('general customer physical card is gated separately and passes no personal billing', () => {
+  const onPhysical = vi.fn();
+  const props = { total: 24, cartItems: [{ id: 'p1' }], onConfirm: vi.fn(), onBack: vi.fn(),
+    onPhysicalTerminal: onPhysical, physicalTerminalVisible: true, physicalTerminalEnabled: true };
+  const view = render(<PaymentScreen {...props} walkinCashEnabled />);
+  expect(screen.getByRole('button', { name: /תשלום במסופון פיזי/ })).toBeDisabled();
+  view.rerender(<PaymentScreen {...props} physicalWalkinEnabled />);
+  fireEvent.click(screen.getByRole('button', { name: /תשלום במסופון פיזי/ }));
+  fireEvent.click(screen.getByTestId('cashier-pay'));
+  expect(onPhysical).toHaveBeenCalledWith({ kind: 'walkin' });
+});
 
 test('multiple active CT20 devices require a workstation selection before payment', () => {
   const onChange = vi.fn();

@@ -28,6 +28,8 @@ export function createPhysicalWorkflow(deps) {
   const logDiagnostic = deps.logDiagnostic ?? ((event, detail) => console.warn(event, detail));
   async function reconcileDirect(intent, result) {
     if (intent.documentState === 'succeeded') return 'succeeded';
+    if (intent.walkin === true) return intent.firstResponse?.document?.state === 'succeeded'
+      ? 'reconciliation_required' : (intent.documentState ?? 'pending_document');
     const first = intent.firstResponse;
     if (first?.document?.state !== 'succeeded' ||
       first.payment?.transactionId !== result.transactionId ||
@@ -126,6 +128,9 @@ export function createPhysicalWorkflow(deps) {
       if (typeof merchantTerminal !== 'string' || !/^\d{10}$/.test(merchantTerminal))
         throw new Error('physical_terminal_required');
       if (!workstationId || !requestKey || !cart) throw new Error('physical_request_invalid');
+      const walkin = billing?.kind === 'walkin';
+      if (walkin && (deps.walkinEnabled !== true ||
+        Object.keys(billing).join(',') !== 'kind')) throw new Error('physical_walkin_disabled');
       const register = await deps.registerForWorkstation(workstationId);
       if (!PHYSICAL_REGISTERS.includes(register) ||
         (deps.allowedRegisters && !deps.allowedRegisters.includes(register)))
@@ -135,7 +140,7 @@ export function createPhysicalWorkflow(deps) {
         throw new Error('physical_cart_invalid');
       // reserve must be durable and unique by request key. claimDispatch must
       // atomically lock the register and return true only once for this intent.
-      const intent = await deps.reserve({ actorId, workstationId, requestKey, register,
+      const intent = await (walkin ? deps.reserveWalkin : deps.reserve)({ actorId, workstationId, requestKey, register,
         amountMinor: calculated.amountMinor, items: calculated.items,
         discount: calculated.discount ?? null, billing, site: cart.site });
       if (intent.register !== register || intent.amountMinor !== calculated.amountMinor)
@@ -156,11 +161,13 @@ export function createPhysicalWorkflow(deps) {
         (deps.allowedRegisters && !deps.allowedRegisters.includes(intent.register)) ||
         !validAmount(intent.amountMinor))
         throw new Error('physical_intent_invalid');
+      if (intent.walkin === true && deps.walkinEnabled !== true)
+        throw new Error('physical_walkin_disabled');
       if (deps.acceptanceOrderId && (intent.register !== (deps.acceptanceRegister ?? '004') ||
         intent.amountMinor !== deps.acceptanceAmountMinor ||
         await deps.orderForIntent(intent.id) !== deps.acceptanceOrderId))
         throw new Error('physical_acceptance_scope_invalid');
-      const payperSource = deps.payperEnabled === true
+      const payperSource = intent.walkin !== true && deps.payperEnabled === true
         ? await deps.directSource(intent.id) : undefined;
       if (!(await deps.claimDispatch(intent.id))) return { id: intent.id, state: 'pending' };
       let state = 'pending';

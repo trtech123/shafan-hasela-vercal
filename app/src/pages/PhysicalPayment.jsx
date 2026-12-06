@@ -11,6 +11,7 @@ const pointerKey = 'pelecard.physicalPending.v1';
 const workstationKey = 'pelecard.physicalWorkstation.v1';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const unresolved = new Set(['reserved', 'dispatching', 'pending', 'uncertain', 'approved']);
+const documentPending = new Set(['eligible', 'source_frozen', 'dispatch_reserved']);
 function storedPointer() {
   try { const value = JSON.parse(localStorage.getItem(pointerKey) || 'null');
     return uuid.test(value?.requestKey) ? value : null;
@@ -72,7 +73,8 @@ export default function PhysicalPayment() {
   }, [allowed, entryPointer, requestKey]);
 
   useEffect(() => {
-    if (!view || !unresolved.has(view.state)) return;
+    if (!view || (!unresolved.has(view.state) &&
+      !(view.state === 'succeeded' && documentPending.has(view.documentState)))) return;
     const timer = setInterval(() => {
       requestPhysicalPayment(supabase, { action: view.route === 'hosted' && view.redirectUrl
         ? 'verify' : 'status', requestKey })
@@ -183,7 +185,11 @@ export default function PhysicalPayment() {
         ['pending', 'uncertain'].includes(view.state) &&
         <a href={view.redirectUrl} className="block rounded-lg bg-indigo-700 px-4 py-2 text-white">
           המשך לדף פלאקארד — לחצו שם על כפתור PINPAD</a>}
-      {view.state === 'succeeded' && view.documentState !== 'succeeded' &&
+      {view.state === 'succeeded' && documentPending.has(view.documentState) &&
+        <p role="status" className="rounded-lg bg-amber-50 p-3 text-amber-900">
+          התשלום אומת ונשמר. ממתינים לאישור המסמך החשבונאי; אין לבצע חיוב נוסף.</p>}
+      {view.state === 'succeeded' && !documentPending.has(view.documentState) &&
+        view.documentState !== 'succeeded' &&
         <p role="alert" className="rounded-lg bg-amber-50 p-3 text-amber-900">
           התשלום אושר, אך פרטי החשבונית דורשים התאמה. אין לבצע חיוב נוסף.</p>}
       {view.state === 'succeeded' && view.documentState !== 'succeeded' &&

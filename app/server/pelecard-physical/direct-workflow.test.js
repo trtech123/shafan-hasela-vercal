@@ -24,6 +24,36 @@ test('dispatch persists the first response before marking pending', async () => 
   assert.deepEqual(await workflow.dispatch(intent.id), { id: intent.id, state: 'pending' });
   assert.deepEqual(events, ['send', 'persist', 'pending']);
 });
+test('walk-in J4 dispatch omits PayperParameters and cannot replay after uncertain outcome', async () => {
+  let sends = 0;
+  const walkinIntent = { ...intent, walkin: true };
+  const workflow = createPhysicalWorkflow({ enabled: true, dispatchEnabled: true,
+    walkinEnabled: true, payperEnabled: true, merchantTerminal: '2814926015',
+    status: async () => walkinIntent, directSource: async () => { throw Error('identified source forbidden'); },
+    claimDispatch: async () => sends === 0,
+    provider: { send: async request => { sends++; assert.equal(request.payperSource, undefined);
+      throw Error('transport uncertain'); } },
+    markUncertain: async () => {} });
+  assert.equal((await workflow.dispatch(intent.id)).state, 'uncertain');
+  assert.equal((await workflow.dispatch(intent.id)).state, 'pending');
+  assert.equal(sends, 1);
+});
+test('walk-in cart reserves only through the separate route', async () => {
+  const calls = [];
+  const workflow = createPhysicalWorkflow({ enabled: true, walkinEnabled: true,
+    merchantTerminal: '2814926015', registerForWorkstation: async () => '004',
+    calculateCart: async () => ({ amountMinor: 100, items: [{ name: 'item', qty: 1, customPrice: 1 }] }),
+    reserve: async () => { throw Error('identified route forbidden'); },
+    reserveWalkin: async input => { calls.push(input); return { id: intent.id,
+      register: '004', amountMinor: 100 }; } });
+  await workflow.start({ actorId: 'actor-1', actorRole: 'cashier', workstationId: 'GENERAL',
+    requestKey: 'request-1', cart: { site: 'פודטראק' }, billing: { kind: 'walkin' } });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].billing, { kind: 'walkin' });
+  await assert.rejects(workflow.start({ actorId: 'actor-1', actorRole: 'cashier',
+    workstationId: 'GENERAL', requestKey: 'request-2', cart: {},
+    billing: { kind: 'walkin', identity: '123456789' } }), /physical_walkin_disabled/);
+});
 test('worker refuses a non-accepted order before claiming or sending J4', async () => {
   let claimed = false;
   const workflow = createPhysicalWorkflow({ enabled: true, dispatchEnabled: true,
