@@ -49,7 +49,8 @@ Deno.serve(async (request) => {
       const { data: physicalWalkin, error: physicalError } = await client.from("physical_walkin_payments")
         .select("customer_system_id").eq("payment_id", selectedPaymentId).maybeSingle();
       if (physicalError || (walkin && physicalWalkin)) throw new Error("walkin_source_unavailable");
-      if (walkin || physicalWalkin) {
+      const walkinMarker = physicalWalkin ?? walkin;
+      if (walkinMarker) {
         // A marked walk-in payment can never fall through to the legacy
         // Pelecard wrapper, even if this new route is disabled or misconfigured.
         if (Deno.env.get("PAYPER_WALKIN_CONNECTIVITY_VERIFIED") !== "true" ||
@@ -60,7 +61,7 @@ Deno.serve(async (request) => {
         const { data: walkinControl, error: controlError } = await client.from("payper_walkin_control")
           .select("enabled,customer_system_id").eq("singleton", true).single();
         if (controlError || !walkinControl?.enabled ||
-          walkinControl.customer_system_id !== (physicalWalkin ?? walkin).customer_system_id)
+          walkinControl.customer_system_id !== walkinMarker.customer_system_id)
           return { processed: 0, succeeded: 0, held: 0 };
         if (physicalWalkin) {
           const { data: physicalControl, error: physicalControlError } =
@@ -72,7 +73,7 @@ Deno.serve(async (request) => {
         }
         const config = { apiKey: required("PAYPER_DIRECT_API_KEY"),
           apiUser: required("PAYPER_DIRECT_API_USER"),
-          customerSystemId: Number((physicalWalkin ?? walkin).customer_system_id) };
+          customerSystemId: Number(walkinMarker.customer_system_id) };
         const ledger = createPayperLedger(client, true);
         const lookup = createPelecardPayperProvider({ credentials: {
           terminalNumber: required("PELECARD_TERMINAL"), user: required("PELECARD_USER"),
