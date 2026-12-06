@@ -137,6 +137,23 @@ CREATE TRIGGER trg_capture_physical_walkin_payper
 REVOKE ALL ON FUNCTION public.capture_physical_walkin_payper()
   FROM PUBLIC, anon, authenticated, service_role;
 
+-- A J4 invoice must never be associated with this direct-Payper obligation.
+-- An unexpected provider-side document instead requires human reconciliation.
+CREATE FUNCTION public.guard_physical_walkin_wrapper_document() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  IF NEW.physical_document_system_id IS NOT NULL AND EXISTS(
+    SELECT 1 FROM public.physical_walkin_payments WHERE payment_id=NEW.payment_id)
+  THEN RAISE EXCEPTION 'physical_walkin_duplicate_document_route'
+    USING ERRCODE='23514'; END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER guard_physical_walkin_wrapper_document
+  BEFORE UPDATE OF physical_document_system_id ON public.payper_document_ledger
+  FOR EACH ROW EXECUTE FUNCTION public.guard_physical_walkin_wrapper_document();
+REVOKE ALL ON FUNCTION public.guard_physical_walkin_wrapper_document()
+  FROM PUBLIC, anon, authenticated, service_role;
+
 CREATE OR REPLACE FUNCTION public.get_physical_worker_intent(p_payment_id uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE i public.physical_payment_intents%ROWTYPE; doc_state text; is_walkin boolean;

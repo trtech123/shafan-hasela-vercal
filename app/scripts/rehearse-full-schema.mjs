@@ -1354,6 +1354,13 @@ try {
       WHERE payment_id=$1`, [payment.paymentId])).rows[0],
     { state: 'eligible', reconciliation_code: null },
     'verified physical sale creates exactly one Payper obligation');
+    await db.exec('SAVEPOINT wrapper_document');
+    let wrapperBlocked = false;
+    try { await db.query(`UPDATE public.payper_document_ledger
+      SET physical_document_system_id='1234' WHERE payment_id=$1`, [payment.paymentId]); }
+    catch (error) { wrapperBlocked = /physical_walkin_duplicate_document_route/.test(error.message); }
+    await db.exec('ROLLBACK TO SAVEPOINT wrapper_document');
+    assert.equal(wrapperBlocked, true, 'Pelecard wrapper cannot attach a second document');
     assert.equal((await db.query(`SELECT public.finalize_physical_payment($1) AS value`,
       [payment.paymentId])).rows[0].value.saleId, completed.saleId,
     'repeated finalization must return the same sale');
