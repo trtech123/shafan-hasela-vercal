@@ -50,5 +50,11 @@ describe('physical configuration', () => {
       .toThrow('physical_acceptance_scope_invalid');
     expect(readPhysicalConfig({ ...scoped, PELECARD_PHYSICAL_ACCEPTANCE_REGISTER: '005' }))
       .toMatchObject({ allowedRegisters: ['004', '005'], acceptanceRegister: '005' });
+    expect(readPhysicalConfig({ ...scoped, PELECARD_PHYSICAL_ACCEPTANCE_REGISTER: '005',
+      PELECARD_PHYSICAL_KEEP_004_DURING_ACCEPTANCE: 'true' }))
+      .toMatchObject({ keep004DuringAcceptance: true });
+    expect(() => readPhysicalConfig({ ...base,
+      PELECARD_PHYSICAL_KEEP_004_DURING_ACCEPTANCE: 'true' }))
+      .toThrow('physical_acceptance_scope_invalid');
   });
 });

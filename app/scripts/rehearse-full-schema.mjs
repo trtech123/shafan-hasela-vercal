@@ -665,7 +665,10 @@ try {
       [physicalOrder, cashier, JSON.stringify(billing)]); }
     catch (error) { fullHostedRejected = /digital_order_not_eligible/.test(error.message); }
     assert.equal(fullHostedRejected, true, 'digital checkout cannot charge the original total after a partial payment');
-    await db.query("UPDATE public.physical_terminal_devices SET enabled=true,cash_register_code='GENERAL' WHERE register_number='003'");
+    // Exercise the new site-bound CT20 path without using unverified N86/003
+    // or taking the existing 004 register lock needed by the hosted fixture.
+    await db.query("INSERT INTO public.cash_registers(code,name,active) VALUES('TEST_005','Test 005',true)");
+    await db.query("UPDATE public.physical_terminal_devices SET enabled=true,cash_register_code='TEST_005',accounting_site='עכו' WHERE register_number='005'");
     let hostedRejected = false;
     try {
       await db.query(`INSERT INTO public.payment_transactions(provider,operation,order_id,amount,
@@ -677,19 +680,19 @@ try {
     let overpayRejected = false;
     try {
       await db.query(`SELECT public.reserve_physical_order_payment(
-        $1,gen_random_uuid(),'GENERAL',$2,60100)`, [cashier, physicalOrder]);
+          $1,gen_random_uuid(),'TEST_005',$2,60100)`, [cashier, physicalOrder]);
     } catch (error) { overpayRejected = /physical_order_balance_mismatch/.test(error.message); }
     assert.equal(overpayRejected, true, 'physical reservation must enforce remaining balance');
     for (const [id, role] of [[operations, 'operations'], [outsider, 'instructor']]) {
       let code, detail;
       try {
         await db.query(`SELECT public.reserve_physical_order_payment(
-          $1,gen_random_uuid(),'GENERAL',$2,60000)`, [id, physicalOrder]);
+          $1,gen_random_uuid(),'TEST_005',$2,60000)`, [id, physicalOrder]);
       } catch (error) { code = error.code; }
       assert.equal(code, '42501', `${role} cannot bypass the collection guard via the service RPC`);
     }
     const physical = (await db.query(`SELECT public.reserve_physical_order_payment(
-      $1,gen_random_uuid(),'GENERAL',$2,60000) AS value`, [cashier, physicalOrder])).rows[0].value;
+      $1,gen_random_uuid(),'TEST_005',$2,60000) AS value`, [cashier, physicalOrder])).rows[0].value;
     assert.equal(physical.amountMinor, 60000);
     const physicalBilling = (await db.query(
       'SELECT billing_snapshot FROM public.physical_payment_intents WHERE payment_id=$1',

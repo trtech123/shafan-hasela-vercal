@@ -32,6 +32,9 @@ export function readPhysicalConfig(env) {
     !Number.isSafeInteger(acceptanceAmountMinor) || acceptanceAmountMinor > 2_147_483_647 ||
     !allowedRegisters.includes(acceptanceRegister)))
     throw new Error('physical_acceptance_scope_invalid');
+  const keep004DuringAcceptance = env.PELECARD_PHYSICAL_KEEP_004_DURING_ACCEPTANCE === 'true';
+  if (keep004DuringAcceptance && (!acceptanceOrderId || acceptanceRegister === '004'))
+    throw new Error('physical_acceptance_scope_invalid');
   const hostedEnabled = env.PELECARD_PHYSICAL_HOSTED_ENABLED === 'true';
   const hostedInitEnabled = hostedEnabled &&
     env.PELECARD_PHYSICAL_HOSTED_INIT_ENABLED === 'true';
@@ -56,7 +59,7 @@ export function readPhysicalConfig(env) {
   return { enabled: true, dispatchEnabled, payperEnabled, hostedEnabled, hostedInitEnabled,
     hostedUrls, terminalNumber: terminal, user, password, workerMaxMs,
     acceptanceOrderId, acceptanceAmountMinor: acceptanceOrderId ? acceptanceAmountMinor : null,
-    allowedRegisters, acceptanceRegister };
+    allowedRegisters, acceptanceRegister, keep004DuringAcceptance };
 }
 
 export const physicalMerchantPrefix = PHYSICAL_MERCHANT_PREFIX;

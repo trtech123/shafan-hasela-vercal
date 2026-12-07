@@ -263,6 +263,30 @@ test('controlled acceptance exposes only its selected CT20 register', async () =
   assert.deepEqual(s.calls, []);
 });
 
+test('new-register acceptance leaves approved 004 order collection available', async () => {
+  const s = setup();
+  Object.assign(s.deps, { directUiEnabled: true, dispatchEnabled: true,
+    payperEnabled: true, cloudWorkerEnabled: true, workerMaxMs: 360_000,
+    allowedRegisters: ['004', '005'], acceptanceOrderId: paymentId,
+    acceptanceAmountMinor: 100, acceptanceRegister: '005',
+    keep004DuringAcceptance: true });
+  s.deps.repository.listDevices = async () => [
+    { registerNumber: '004', workstationCode: 'FRONT_DESK', model: 'CT20', label: 'Front' },
+    { registerNumber: '005', workstationCode: 'SIDE', model: 'CT20', label: 'Side' },
+  ];
+  const handler = createPhysicalHttpHandler(s.deps);
+  assert.deepEqual((await (await handler(s.request({ action: 'devices' }))).json())
+    .map(device => device.registerNumber), ['004', '005']);
+  const otherOrder = '44444444-4444-4444-8444-444444444444';
+  assert.equal((await handler(s.request({ action: 'prepareOrder', requestKey,
+    workstationCode: 'FRONT_DESK', orderId: otherOrder, amountMinor: 2400 }))).status, 201);
+  assert.equal((await handler(s.request({ action: 'prepareOrder', requestKey,
+    workstationCode: 'SIDE', orderId: otherOrder, amountMinor: 2400 }))).status, 503);
+  assert.equal((await handler(s.request({ action: 'prepareOrder', requestKey,
+    workstationCode: 'SIDE', orderId: paymentId, amountMinor: 100 }))).status, 201);
+  assert.equal(s.calls.filter(([action]) => action === 'startOrder').length, 2);
+});
+
 test('direct capability is visible to collection roles and stays disabled before dispatch approval', async () => {
   const s = setup();
   const handler = createPhysicalHttpHandler(s.deps);

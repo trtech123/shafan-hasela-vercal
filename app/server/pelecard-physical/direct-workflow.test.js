@@ -87,6 +87,30 @@ test('controlled acceptance cannot reserve a standalone cart or a different orde
   assert.equal(reservations, 0);
 });
 
+test('new-register acceptance keeps 004 available but scopes 005 through dispatch', async () => {
+  const accepted = '44444444-4444-4444-8444-444444444444';
+  const other = '55555555-5555-4555-8555-555555555555';
+  const workflow = createPhysicalWorkflow({ enabled: true, dispatchEnabled: true,
+    merchantTerminal: '2814926015', allowedRegisters: ['004', '005'],
+    acceptanceOrderId: accepted, acceptanceAmountMinor: 1500,
+    acceptanceRegister: '005', keep004DuringAcceptance: true,
+    registerForWorkstation: async code => code === 'GENERAL' ? '004' : '005',
+    reserveOrder: async ({ register, orderId, amountMinor }) =>
+      ({ id: intent.id, state: 'reserved', register, orderId, amountMinor }),
+    status: async id => id === 'new' ? { ...intent, id, register: '005' } : intent,
+    orderForIntent: async () => other,
+    claimDispatch: async () => false });
+  const base = { actorId: 'actor-1', actorRole: 'cashier', requestKey: 'request-1' };
+  assert.deepEqual(await workflow.startOrder({ ...base, workstationId: 'GENERAL',
+    orderId: other, amountMinor: 2400 }), { id: intent.id, state: 'reserved' });
+  await assert.rejects(workflow.startOrder({ ...base, workstationId: 'SIDE',
+    orderId: other, amountMinor: 2400 }), /physical_acceptance_scope_invalid/);
+  assert.deepEqual(await workflow.startOrder({ ...base, workstationId: 'SIDE',
+    orderId: accepted, amountMinor: 1500 }), { id: intent.id, state: 'reserved' });
+  assert.deepEqual(await workflow.dispatch(intent.id), { id: intent.id, state: 'pending' });
+  await assert.rejects(workflow.dispatch('new'), /physical_acceptance_scope_invalid/);
+});
+
 test('lost provider response stays uncertain and recovery never sends again', async () => {
   let sends = 0;
   const workflow = createPhysicalWorkflow({ enabled: true, dispatchEnabled: true,

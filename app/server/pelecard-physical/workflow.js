@@ -103,9 +103,6 @@ export function createPhysicalWorkflow(deps) {
     },
     async startOrder({ actorId, actorRole, workstationId, requestKey, orderId, amountMinor }) {
       if (deps.enabled !== true) throw new Error('physical_disabled');
-      if (deps.acceptanceOrderId && (orderId !== deps.acceptanceOrderId ||
-        amountMinor !== deps.acceptanceAmountMinor))
-        throw new Error('physical_acceptance_scope_invalid');
       if (typeof merchantTerminal !== 'string' || !/^\d{10}$/.test(merchantTerminal))
         throw new Error('physical_terminal_required');
       if (!workstationId || !requestKey || !orderId || !validAmount(amountMinor))
@@ -114,7 +111,11 @@ export function createPhysicalWorkflow(deps) {
       if (!PHYSICAL_REGISTERS.includes(register) ||
         (deps.allowedRegisters && !deps.allowedRegisters.includes(register)))
         throw new Error('physical_register_unassigned');
-      if (deps.acceptanceOrderId && register !== (deps.acceptanceRegister ?? '004'))
+      if (deps.acceptanceOrderId &&
+        !(deps.keep004DuringAcceptance === true &&
+          deps.acceptanceRegister !== '004' && register === '004') &&
+        (register !== (deps.acceptanceRegister ?? '004') ||
+          orderId !== deps.acceptanceOrderId || amountMinor !== deps.acceptanceAmountMinor))
         throw new Error('physical_acceptance_scope_invalid');
       const intent = await deps.reserveOrder({ actorId, actorRole, workstationId,
         requestKey, register, orderId, amountMinor });
@@ -163,9 +164,12 @@ export function createPhysicalWorkflow(deps) {
         throw new Error('physical_intent_invalid');
       if (intent.walkin === true && deps.walkinEnabled !== true)
         throw new Error('physical_walkin_disabled');
-      if (deps.acceptanceOrderId && (intent.register !== (deps.acceptanceRegister ?? '004') ||
-        intent.amountMinor !== deps.acceptanceAmountMinor ||
-        await deps.orderForIntent(intent.id) !== deps.acceptanceOrderId))
+      if (deps.acceptanceOrderId &&
+        !(deps.keep004DuringAcceptance === true &&
+          deps.acceptanceRegister !== '004' && intent.register === '004') &&
+        (intent.register !== (deps.acceptanceRegister ?? '004') ||
+          intent.amountMinor !== deps.acceptanceAmountMinor ||
+          await deps.orderForIntent(intent.id) !== deps.acceptanceOrderId))
         throw new Error('physical_acceptance_scope_invalid');
       const payperSource = intent.walkin !== true && deps.payperEnabled === true
         ? await deps.directSource(intent.id) : undefined;

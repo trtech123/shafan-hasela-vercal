@@ -4,6 +4,20 @@ import { describe, expect, test } from 'vitest';
 const migration = readFileSync(new URL('../../../../supabase/migrations/202611150002_physical_order_collection.sql', import.meta.url), 'utf8');
 const compatibility = readFileSync(new URL('../../../../supabase/migrations/202611150003_physical_order_collection_compat.sql', import.meta.url), 'utf8');
 const fullBalance = readFileSync(new URL('../../../../supabase/migrations/202612010001_ct20_order_full_balance.sql', import.meta.url), 'utf8');
+const siteGuard = readFileSync(new URL('../../../../supabase/migrations/202612070001_physical_terminal_accounting_site.sql', import.meta.url), 'utf8');
+
+test('new device site is enforced in the database before a physical intent is reserved', () => {
+  expect(siteGuard).toMatch(/ADD COLUMN accounting_site text/);
+  expect(siteGuard).toMatch(/register_number='004' OR NOT enabled OR accounting_site IS NOT NULL/);
+  expect(siteGuard).toMatch(/CREATE TRIGGER .*physical_intent_site/);
+  expect(siteGuard).toMatch(/NEW\.checkout_snapshot->>'site'/);
+  expect(siteGuard).toMatch(/SELECT o\.site INTO payment_site FROM public\.orders/);
+  expect(siteGuard).toMatch(/NEW\.workstation_code/);
+  expect(siteGuard).toMatch(/NEW\.register_number/);
+  expect(siteGuard).toMatch(/IF NEW\.register_number='004' THEN RETURN NEW/);
+  expect(siteGuard).toMatch(/physical_site_mismatch/);
+  expect(siteGuard).toMatch(/auth\.uid\(\).*public\.is_admin\(\)/s);
+});
 
 describe('CT20 existing-order full-balance guard', () => {
   test('rechecks the locked live order and ledger balance for every actor', () => {

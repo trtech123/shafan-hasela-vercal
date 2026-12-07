@@ -3,6 +3,7 @@ import { Navigate } from 'react-router-dom';
 import { useAuth } from '@/lib/AuthContext';
 import { supabase } from '@/api/supabaseClient';
 import { listPhysicalTerminalSettings, savePhysicalTerminalSetting } from '@/payments/physical/settings';
+import { ACCOUNTING_SITES } from '@/payments/accountingSite';
 
 export default function PhysicalTerminalSettings() {
   const { user } = useAuth();
@@ -70,7 +71,7 @@ export default function PhysicalTerminalSettings() {
     <header>
       <h1 className="text-2xl font-bold">הגדרות מסופונים פיזיים</h1>
       <p className="mt-2 text-sm text-slate-600">מסוף בית עסק 2814926. שיוך מסופון לעמדת קופה נקבע כאן על ידי מנהל בלבד.</p>
-      <p className="mt-1 text-sm text-amber-800">הגדרות אלו אינן מפעילות סליקה. ממשק הענן הפיזי עדיין ממתין לאישור פלאקארד.</p>
+      <p className="mt-1 text-sm text-amber-800">004 מאושר להזמנות קיימות וליתרה מלאה בלבד. הפעלת 003/005/006 דורשת אימות שיוך מול פלאקארד ובדיקת עסקה נפרדת.</p>
     </header>
     {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{error}</p>}
     {loading ? <p>טוען הגדרות…</p> : <div className="grid gap-4 md:grid-cols-2">
@@ -91,11 +92,19 @@ export default function PhysicalTerminalSettings() {
                 <option key={item.code} value={item.code}>{item.name} ({item.code})</option>)}
             </select>
           </label>
+          {['005', '006'].includes(number) && <label className="block text-sm">אתר חשבונאי לעמדה {number}
+            <select className="mt-1 block w-full rounded-lg border p-2" value={draft.accountingSite || ''}
+              onChange={event => update(number, { accountingSite: event.target.value || null })}>
+              <option value="">טרם אומת</option>
+              {ACCOUNTING_SITES.map(site => <option key={site} value={site}>{site}</option>)}
+            </select>
+          </label>}
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={draft.enabled} onChange={event => update(number, { enabled: event.target.checked })} />
             מסופון {number} פעיל
           </label>
-          <button type="button" disabled={saving !== null || (draft.enabled && !draft.cashRegisterCode)}
+          <button type="button" disabled={saving !== null || (draft.enabled &&
+            (!draft.cashRegisterCode || (['005', '006'].includes(number) && !draft.accountingSite)))}
             onClick={() => save(number)} className="rounded-lg bg-slate-900 px-4 py-2 text-white disabled:opacity-50">
             שמירת מסופון {number}
           </button>

@@ -48,3 +48,42 @@ the named device, provider approval and independent lookup, one payment and
 sale, one official Payper document, and ability to open/print that document.
 An uncertain result remains locked for lookup; never send a second J4 request.
 No Production flag, assignment, migration, or deployment was changed here.
+
+## 6 December: two Acre devices sharing the merchant terminal
+
+Both reported devices show full Pelecard terminal `2814926015`; their app versions
+are 3.1.6 (Extreme Park Acre) and 3.2.8 (Acre cafeteria). Appendix D uses the
+three-character `shopNumber` to route among PINPAD workstations sharing one
+merchant terminal. Neither app version nor the full terminal identifies the
+individual device. Obtain each device's displayed register/shop number and
+serial number, then confirm the serial-to-shop mapping with Pelecard. The
+earlier 3.1.6 photo is consistent with 004 but is not unique-device proof.
+
+The local-only `202612070001_physical_terminal_accounting_site.sql` adds a
+nullable accounting site to each physical device. Existing enabled 004 stays
+unmodified and may remain without a site. A future 005/006 assignment cannot
+be enabled without a site. A database trigger checks the active device,
+workstation and frozen payment accounting site before any new physical intent
+is reserved. The site-aware admin RPC and settings form prepare 005/006 only;
+they do not activate a device. Changing an active new assignment or one with
+an unresolved intent is blocked. N86 still has no approved J4 route.
+
+Production read-only query, once the authenticated SQL session is available:
+
+```sql
+BEGIN READ ONLY;
+SELECT d.register_number,d.model,d.label,d.enabled,d.cash_register_code,
+       c.name AS workstation_name,c.active AS workstation_active
+FROM public.physical_terminal_devices d
+LEFT JOIN public.cash_registers c ON c.code=d.cash_register_code
+ORDER BY d.register_number;
+SELECT code,name,active FROM public.cash_registers ORDER BY code;
+ROLLBACK;
+```
+
+The current Supabase browser session had expired on 6 December, so the 1
+December assignment snapshot must not be presented as a fresh production
+query. Do not apply the site migration or assign either Acre device until
+Production state, serial-to-shop mapping, and accounting-site names are
+confirmed. Existing-order site comes from the order; standalone physical POS
+remains disabled and needs the catalog site guard from migration 003 before GO.

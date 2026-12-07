@@ -8,13 +8,18 @@ const collectionRoles = new Set(['admin', 'cashier']);
 
 export function createPhysicalHttpHandler(deps) {
   const directRegisters = deps.allowedRegisters ?? ['004'];
+  const keep004 = deps.acceptanceOrderId && deps.keep004DuringAcceptance === true &&
+    deps.acceptanceRegister !== '004';
   const availableDevices = async () => (await deps.repository.listDevices()).filter(device =>
     device.model === 'CT20' && (!deps.acceptanceOrderId ||
-      device.registerNumber === (deps.acceptanceRegister ?? '004')) &&
+      device.registerNumber === (deps.acceptanceRegister ?? '004') ||
+      (keep004 && device.registerNumber === '004')) &&
     (deps.directUiEnabled === true
       ? directRegisters.includes(device.registerNumber) : device.registerNumber === '004'));
-  const withinAcceptance = (orderId, amountMinor) => !deps.acceptanceOrderId ||
-    (orderId === deps.acceptanceOrderId && amountMinor === deps.acceptanceAmountMinor);
+  const withinAcceptance = (register, orderId, amountMinor) => !deps.acceptanceOrderId ||
+    (keep004 && register === '004') ||
+    (register === (deps.acceptanceRegister ?? '004') &&
+      orderId === deps.acceptanceOrderId && amountMinor === deps.acceptanceAmountMinor);
   const withHosted = saved => deps.hostedEnabled === true && deps.hostedInitEnabled === true
     ? { ...saved, hostedAvailable: true } : saved;
   return async request => {
@@ -42,7 +47,7 @@ export function createPhysicalHttpHandler(deps) {
           device.model === 'CT20' && typeof device.workstationCode === 'string' && device.workstationCode);
         const ready = visible && registerReady &&
           (body.orderId || deps.posEnabled === true) &&
-          (!deps.acceptanceOrderId || body.orderId === deps.acceptanceOrderId) && (direct
+          (!deps.acceptanceOrderId || keep004 || body.orderId === deps.acceptanceOrderId) && (direct
           ? directDispatchReady(deps)
           : deps.hostedInitEnabled === true);
         const walkinReady = deps.walkinEnabled === true && direct && ready &&
@@ -78,8 +83,6 @@ export function createPhysicalHttpHandler(deps) {
       }
       if (body.action === 'prepareOrder') {
         if (!deps.enabled) return json({ error: 'physical_disabled' }, 503);
-        if (!withinAcceptance(body.orderId, body.amountMinor))
-          return json({ error: 'physical_acceptance_order_only' }, 503);
         if (deps.directUiEnabled === true && !directDispatchReady(deps))
           return json({ error: 'physical_direct_disabled' }, 503);
         if (Object.keys(body).sort().join(',') !== 'action,amountMinor,orderId,requestKey,workstationCode' ||
@@ -87,8 +90,12 @@ export function createPhysicalHttpHandler(deps) {
           !workstation.test(body.workstationCode) || !Number.isSafeInteger(body.amountMinor) ||
           body.amountMinor < 1 || body.amountMinor > 2_147_483_647)
           return json({ error: 'invalid_input' }, 400);
-        if (!(await availableDevices()).some(device => device.workstationCode === body.workstationCode))
+        const selected = (await availableDevices()).find(device =>
+          device.workstationCode === body.workstationCode);
+        if (!selected)
           return json({ error: 'physical_register_unavailable' }, 503);
+        if (!withinAcceptance(selected.registerNumber, body.orderId, body.amountMinor))
+          return json({ error: 'physical_acceptance_order_only' }, 503);
         await deps.workflow.startOrder({ actorId: actor.id, actorRole: actor.role,
           workstationId: body.workstationCode, requestKey: body.requestKey,
           orderId: body.orderId, amountMinor: body.amountMinor });
@@ -102,7 +109,7 @@ export function createPhysicalHttpHandler(deps) {
       let saved = await deps.repository.viewByRequest(actor.id, body.requestKey);
       if (!saved) return json({ error: 'payment_not_found' }, 404);
       if (deps.acceptanceOrderId && ['enqueueDirect', 'openHosted'].includes(body.action) &&
-        !withinAcceptance(saved.orderId, saved.amountMinor))
+        !withinAcceptance(saved.registerNumber, saved.orderId, saved.amountMinor))
         return json({ error: 'physical_acceptance_order_only' }, 503);
       if (body.action === 'enqueueDirect') {
         if (deps.enabled !== true || deps.dispatchEnabled !== true || deps.payperEnabled !== true ||

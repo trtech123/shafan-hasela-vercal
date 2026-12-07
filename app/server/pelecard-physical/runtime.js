@@ -40,6 +40,7 @@ export function createPhysicalRuntime(env, overrides = {}) {
     acceptanceOrderId: config.acceptanceOrderId,
     acceptanceAmountMinor: config.acceptanceAmountMinor,
     acceptanceRegister: config.acceptanceRegister,
+    keep004DuringAcceptance: config.keep004DuringAcceptance,
     allowedRegisters: config.allowedRegisters,
     cloudWorkerEnabled, enqueueDirect,
     merchantTerminal: config.terminalNumber });
@@ -50,6 +51,7 @@ export function createPhysicalRuntime(env, overrides = {}) {
     allowedRegisters: config.allowedRegisters,
     acceptanceAmountMinor: config.acceptanceAmountMinor,
     acceptanceRegister: config.acceptanceRegister,
+    keep004DuringAcceptance: config.keep004DuringAcceptance,
     hostedEnabled: config.hostedEnabled, hostedInitEnabled: config.hostedInitEnabled,
     workerMaxMs: config.workerMaxMs, database, repository, workflow,
     async authenticate(token) {

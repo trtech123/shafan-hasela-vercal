@@ -47,6 +47,26 @@ test('non-admin cannot load settings', async () => {
   expect(state.rpc).not.toHaveBeenCalled();
 });
 
+test('Acre cafeteria CT20/006 cannot be enabled before its accounting site is selected', async () => {
+  state.rpc.mockImplementation(async name => name === 'list_physical_terminal_settings'
+    ? { data: devices, error: null }
+    : { data: { ...devices[3], enabled: true, cashRegisterCode: 'AKKO_CAFE', accountingSite: 'קפה אקסטרים' }, error: null });
+  state.from.mockReturnValue({ select: () => ({ order: async () => ({
+    data: [{ code: 'AKKO_CAFE', name: 'קפיטריה עכו', active: true }], error: null,
+  }) }) });
+  renderPage();
+  await screen.findByText('CT20 — 006');
+  fireEvent.change(screen.getByLabelText('עמדת קופה 006'), { target: { value: 'AKKO_CAFE' } });
+  fireEvent.click(screen.getByLabelText('מסופון 006 פעיל'));
+  expect(screen.getByRole('button', { name: 'שמירת מסופון 006' })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('אתר חשבונאי לעמדה 006'), { target: { value: 'קפה אקסטרים' } });
+  fireEvent.click(screen.getByRole('button', { name: 'שמירת מסופון 006' }));
+  await waitFor(() => expect(state.rpc).toHaveBeenCalledWith('save_physical_terminal_setting_with_site', {
+    p_register_number: '006', p_label: devices[3].label, p_enabled: true,
+    p_cash_register_code: 'AKKO_CAFE', p_accounting_site: 'קפה אקסטרים',
+  }));
+});
+
 test('admin can add a named workstation before assigning a device', async () => {
   state.rpc.mockImplementation(async name => name === 'list_physical_terminal_settings'
     ? { data: devices, error: null }

@@ -14,6 +14,30 @@ test('loads exactly four fixed physical devices through an admin RPC', async () 
   expect(client.rpc).toHaveBeenCalledWith('list_physical_terminal_settings');
 });
 
+test('requires a verified site when enabling a new CT20 and sends it to the site-aware RPC', async () => {
+  const client = { rpc: vi.fn(async () => ({ data: {
+    ...rows[2], enabled: true, cashRegisterCode: 'AKKO_CAFE', accountingSite: 'קפה אקסטרים',
+  }, error: null })) };
+  await expect(savePhysicalTerminalSetting(client, {
+    ...rows[2], enabled: true, cashRegisterCode: 'AKKO_CAFE', accountingSite: null,
+  })).rejects.toThrow('physical_setting_invalid');
+  expect(client.rpc).not.toHaveBeenCalled();
+  await savePhysicalTerminalSetting(client, {
+    ...rows[2], enabled: true, cashRegisterCode: 'AKKO_CAFE', accountingSite: 'קפה אקסטרים',
+  });
+  expect(client.rpc).toHaveBeenCalledWith('save_physical_terminal_setting_with_site', {
+    p_register_number: '005', p_label: rows[2].label, p_enabled: true,
+    p_cash_register_code: 'AKKO_CAFE', p_accounting_site: 'קפה אקסטרים',
+  });
+});
+
+test('rejects a missing or unknown site from the admin listing for an enabled new CT20', async () => {
+  const client = { rpc: vi.fn(async () => ({ data: [rows[0], rows[1], {
+    ...rows[2], enabled: true, cashRegisterCode: 'AKKO_CAFE', accountingSite: null,
+  }, rows[3]], error: null })) };
+  await expect(listPhysicalTerminalSettings(client)).rejects.toThrow('physical_settings_unavailable');
+});
+
 describe('saving physical device settings', () => {
   test('sends only editable fields to the admin RPC', async () => {
     const client = { rpc: vi.fn(async () => ({ data: rows[1], error: null })) };
