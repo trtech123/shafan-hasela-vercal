@@ -3,6 +3,30 @@ export const REQUEST_REFERENCE =
 
 type Operation = "all" | "last";
 
+function safeMessage(value: unknown, secret: string): string | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const withoutSecret = secret ? value.slice(0, 500).split(secret).join("[REDACTED]")
+    : value.slice(0, 500);
+  return withoutSecret
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[REDACTED_EMAIL]")
+    .replace(/[A-Za-z0-9_-]{24,}/g, "[REDACTED_ID]")
+    .slice(0, 300);
+}
+
+function messageFields(value: unknown, secret: string) {
+  let parsed = value;
+  if (typeof parsed === "string") {
+    try { parsed = JSON.parse(parsed); } catch { return { clientMessage: null, debugMessage: null }; }
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+    return { clientMessage: null, debugMessage: null };
+  const obj = parsed as Record<string, unknown>;
+  return {
+    clientMessage: safeMessage(obj.client_message, secret),
+    debugMessage: safeMessage(obj.debug_message, secret),
+  };
+}
+
 function integer(value: unknown): number | null {
   const parsed = typeof value === "number" ? value
     : typeof value === "string" && /^-?\d+$/.test(value) ? Number(value) : NaN;
@@ -40,7 +64,7 @@ function extract(value: unknown, depth = 0): {
   };
 }
 
-export function summarizeStatus(raw: unknown, operation: Operation) {
+export function summarizeStatus(raw: unknown, operation: Operation, secret = "") {
   if (!raw || typeof raw !== "object" || Array.isArray(raw))
     throw new Error("invalid_provider_envelope");
   const response = raw as Record<string, unknown>;
@@ -51,6 +75,7 @@ export function summarizeStatus(raw: unknown, operation: Operation) {
   return {
     operation,
     providerErrorCode: integer(response.error_code),
+    ...messageFields(response, secret),
     dataCount: records.length,
     dataShapeValid: operation === "all" ? Array.isArray(data) :
       (typeof data === "string" || data === null),
@@ -58,6 +83,7 @@ export function summarizeStatus(raw: unknown, operation: Operation) {
       const fields = extract(record);
       return {
         ...fields,
+        ...messageFields(record, secret),
         referenceMatched: typeof record === "string"
           && record.includes(REQUEST_REFERENCE),
         parseable: Object.values(fields).some((v) => v !== null),
