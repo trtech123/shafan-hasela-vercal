@@ -161,6 +161,13 @@ export class RivhitClient {
         failureKind: "invalid_json",
       });
     }
+    if (!envelope || typeof envelope !== "object" || Array.isArray(envelope)) {
+      throw new RivhitError("Rivhit returned an invalid response envelope", {
+        reconciliationRequired: method === "Accounting.AddJournal" || method === "Document.New",
+        httpStatus: response.status,
+        failureKind: "invalid_response",
+      });
+    }
 
     const errorCode = numberOrNull(envelope.error_code);
     if (!response.ok || (errorCode !== null && errorCode !== 0)) {
