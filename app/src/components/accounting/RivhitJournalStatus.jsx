@@ -31,6 +31,7 @@ export default function RivhitJournalStatus() {
   const [state, setState] = useState({ loading: true, error: false, control: null,
     sources: [], entries: [], batches: [], members: [] });
   const [provider, setProvider] = useState({ loading: false, error: false, rows: [], operation: null });
+  const [requestStatus, setRequestStatus] = useState({ loading: false, error: false, result: null });
   const [reportDate, setReportDate] = useState('');
   const [reconcileDate, setReconcileDate] = useState('');
   const [daily, setDaily] = useState({ loading: false, error: false, rows: null });
@@ -68,6 +69,16 @@ export default function RivhitJournalStatus() {
     } catch {
       setProvider({ loading: false, error: true, rows: [], operation });
     }
+  }
+  async function inspectRequestStatus(operation) {
+    setRequestStatus({ loading: true, error: false, result: null });
+    try {
+      const { data, error } = await supabase.functions.invoke('rivhit-journal-readonly', {
+        body: { operation },
+      });
+      setRequestStatus({ loading: false, error: !!error || !data?.status,
+        result: error ? null : data?.status ?? null });
+    } catch { setRequestStatus({ loading: false, error: true, result: null }); }
   }
   useEffect(() => {
     let active = true;
@@ -136,12 +147,21 @@ export default function RivhitJournalStatus() {
           onChange={event => setReportDate(event.target.value)} className="rounded border px-2 py-1" />
         <button type="button" disabled={provider.loading || !reportDate}
           onClick={() => inspectProvider('journal_report')} className="rounded border px-3 py-1">הצג פקודות קיימות</button>
+        <button type="button" disabled={requestStatus.loading}
+          onClick={() => inspectRequestStatus('request_status_all')}
+          className="rounded border px-3 py-1">בדוק כל תשובות הבקשה</button>
+        <button type="button" disabled={requestStatus.loading}
+          onClick={() => inspectRequestStatus('request_status_last')}
+          className="rounded border px-3 py-1">בדוק תשובה אחרונה</button>
       </div>
       {provider.error && <p role="alert">לא ניתן לקרוא את נתוני ריווחית.</p>}
       {provider.operation && !provider.loading && !provider.error &&
         <p>נמצאו {provider.rows.length} רשומות{provider.rows.length >= 2000 ? ' (ייתכן שהרשימה נקטעה)' : ''}.</p>}
       {provider.operation && !provider.loading && !provider.error && provider.rows.length > 0 &&
         <pre className="max-h-64 overflow-auto text-xs" dir="ltr">{JSON.stringify(provider.rows, null, 2)}</pre>}
+      {requestStatus.error && <p role="alert">לא ניתן לקרוא את מצב הבקשה בריווחית.</p>}
+      {requestStatus.result && <pre className="max-h-64 overflow-auto text-xs" dir="ltr">
+        {JSON.stringify(requestStatus.result, null, 2)}</pre>}
     </div>
     {state.batches.length > 0 && <div className="rounded-lg border p-3 text-sm">
       <h3 className="font-semibold">אצוות יומיות</h3>

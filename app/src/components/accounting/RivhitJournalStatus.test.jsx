@@ -95,6 +95,18 @@ test('reads a date-scoped report through the authenticated function', async () =
   });
 });
 
+test('reads the fixed Rivhit request status without sending a journal', async () => {
+  from.mockImplementation(table => query(table === 'rivhit_journal_control' ? control : []));
+  invoke.mockResolvedValue({ data: { status: { operation: 'all', dataCount: 0 } }, error: null });
+  render(<RivhitJournalStatus />);
+  fireEvent.click(screen.getByRole('button', { name: 'בדוק כל תשובות הבקשה' }));
+  expect(await screen.findByText(/"dataCount": 0/)).toBeInTheDocument();
+  expect(invoke).toHaveBeenCalledWith('rivhit-journal-readonly', {
+    body: { operation: 'request_status_all' },
+  });
+  expect(screen.queryByRole('button', { name: /שדר|נסה שוב/ })).not.toBeInTheDocument();
+});
+
 test('shows an explicit reason for a deferred source without a retry control', async () => {
   from.mockImplementation(table => table === 'rivhit_journal_control' ? query(control)
     : table === 'rivhit_journal_sources' ? query([{

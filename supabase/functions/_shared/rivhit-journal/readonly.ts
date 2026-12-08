@@ -25,6 +25,7 @@ export function createRivhitReadOnlyHandler(dependencies: {
     profitLossAccounts: (year: number, fromMonth: number, toMonth: number) => Promise<Array<{
       account_id: number; account_name: string; pnl_code: number; pnl_name: string;
     }>>;
+    requestStatus?: (operation: 'all' | 'last') => Promise<unknown>;
   };
 }) {
   return async (request: Request): Promise<Response> => {
@@ -59,6 +60,13 @@ export function createRivhitReadOnlyHandler(dependencies: {
       if (Object.keys(body).length === 1 && body.operation === 'payment_types') {
         const rows = await dependencies.provider.paymentTypeList();
         return json({ rows: rows.slice(0, 100), truncated: rows.length > 100 }, 200);
+      }
+      if (Object.keys(body).length === 1
+        && (body.operation === 'request_status_all' || body.operation === 'request_status_last')
+        && dependencies.provider.requestStatus) {
+        const result = await dependencies.provider.requestStatus(
+          body.operation === 'request_status_all' ? 'all' : 'last');
+        return json({ status: result }, 200);
       }
       if (Object.keys(body).length === 2 && body.operation === 'account_card'
         && Number.isSafeInteger(body.account_id) && (body.account_id as number) > 0
