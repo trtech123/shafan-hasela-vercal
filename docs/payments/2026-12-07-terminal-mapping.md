@@ -1,8 +1,45 @@
 # Physical POS mapping: evidence and activation boundary (7 December 2026)
 
+## Production update, 9 December 2026
+
+The site and serial mapping was deployed as source `e0cbf866` in Vercel
+`dpl_Fm7tFEsYyVyz5pKMLY8ukGgjJN4n`. The additive SQL from
+`202612070001_physical_terminal_accounting_site.sql` was applied through the
+Production SQL Editor; it is not recorded in Supabase CLI migration history.
+The admin settings page was reloaded after saving and an independent read-only
+Production SQL query confirmed these assignments:
+
+| Register | Workstation | Accounting site | Enabled |
+| --- | --- | --- | --- |
+| 003 | None | `פודטראק` | No |
+| 004 | `GENERAL` | Existing approved route | Yes |
+| 005 | `TIBERIAS_PARK` (פארק טבריה / ברקו כנרת) | `טבריה` | No |
+| 006 | `ACRE_CAFE` (קפיטריה עכו) | `קפה אקסטרים` | No |
+
+The two new workstations were created on the user's explicit authorization.
+Neither new device was enabled, added to the physical debit allowlist, or
+contacted for a debit. Workstation assignment proves database routing only;
+the application has no documented non-debit per-device J4 heartbeat. The first
+approved live transaction for each device must establish physical routing,
+provider approval and lookup, one payment/sale, the accounting site, and one
+official Payper document before a one-time approval to open routine use.
+
+General-customer physical card payment remains off. A separate authorized
+RCP-1053 document retry returned Payper result 130 again, without a document;
+its sale/payment remained single and its ledger requires reconciliation. No
+physical general-customer acceptance should be attempted until that document
+path has an independently verified successful result.
+
+The read-only order survey found no order at `קפה אקסטרים`; a physical test of
+006 therefore needs a real standalone product sale after that separately gated
+route is ready. `ORD-1063` at `טבריה` had a calculated unpaid balance of ILS 15
+when checked, but its operational status was `ממתין לאישור`. It is only a
+candidate for 005 after business eligibility, document state and live balance
+are rechecked; do not send a charge on the strength of this survey.
+
 Production source at preparation: `2acfe337b112a63b3b811fedf13952af1ea10547`.
-This branch is local only. No device assignment, gate, migration, charge or document
-was changed in Production.
+At that preparation stage, no device assignment, gate, migration, charge or
+document was changed in Production.
 
 | Shop number reported by Nurit | Model / reported serial | Physical place | Accounting site to verify with each sale | Current release state |
 | --- | --- | --- | --- | --- |
