@@ -7,6 +7,24 @@ const request = (body: unknown, token = 'valid-user') => new Request('https://ex
 });
 
 describe('authenticated read-only Rivhit API', () => {
+  test('limits request-status lookup to an authenticated Admin', async () => {
+    const requestStatus = vi.fn().mockResolvedValue({ operation: 'all', dataCount: 0 });
+    const provider = { sortCodeList: vi.fn(), journalsReport: vi.fn(),
+      projectList: vi.fn(), paymentTypeList: vi.fn(), accountCard: vi.fn(),
+      profitLossAccounts: vi.fn(), requestStatus };
+    const handler = createRivhitReadOnlyHandler({
+      authorize: async jwt => jwt === 'valid-user' ? 'admin' :
+        jwt === 'cashier-user' ? 'cashier' : null, provider,
+    });
+    expect((await handler(request({ operation: 'request_status_all' }, ''))).status).toBe(401);
+    expect((await handler(request({ operation: 'request_status_all' }, 'cashier-user'))).status).toBe(403);
+    expect(requestStatus).not.toHaveBeenCalled();
+    const response = await handler(request({ operation: 'request_status_all' }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: { operation: 'all', dataCount: 0 } });
+    expect(requestStatus).toHaveBeenCalledExactlyOnceWith('all');
+    expect((await handler(request({ operation: 'add_journal' }))).status).toBe(400);
+  });
   test('answers browser preflight without invoking authorization or provider', async () => {
     const authorize = vi.fn();
     const provider = { sortCodeList: vi.fn(), journalsReport: vi.fn(),
