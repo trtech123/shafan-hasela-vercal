@@ -30,6 +30,9 @@ verify_jwt = false
 [functions.rivhit-one-off-20261208]
 verify_jwt = false
 
+[functions.rivhit-request-status-readonly]
+verify_jwt = false
+
 [functions.payper-issuance-worker]
 verify_jwt = false
 
