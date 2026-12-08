@@ -33,7 +33,7 @@ const handler = createRivhitReadOnlyHandler({
       const raw = await response.text();
       if (raw.length > 200_000) throw new Error('rivhit_status_too_large');
       return { httpStatus: response.status,
-        ...summarizeStatus(JSON.parse(raw), operation) };
+        ...summarizeStatus(JSON.parse(raw), operation, token) };
     },
   },
 });
