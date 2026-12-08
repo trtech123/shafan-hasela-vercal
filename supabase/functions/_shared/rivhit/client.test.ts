@@ -36,7 +36,27 @@ describe("RivhitClient", () => {
       sort_code: 1, customer_id_debit: 100, customer_id_credit: 200,
       amount: 4, request_reference: "payper:200002:journal:1",
       reference_date: "08112026", reference1: "200002", reference2: "RCP-1026",
-    })).rejects.toMatchObject({ reconciliationRequired: true, retryable: false });
+    })).rejects.toMatchObject({
+      reconciliationRequired: true, retryable: false,
+      failureKind: "network_failure", httpStatus: null,
+    });
+    expect(fetchImpl).toHaveBeenCalledOnce();
+  });
+
+  test.each([
+    { name: "timeout", result: () => Promise.reject(new DOMException("timed out", "TimeoutError")), kind: "network_timeout", status: null, requiresReconciliation: true },
+    { name: "invalid JSON", result: () => Promise.resolve(new Response("not-json", { status: 502 })), kind: "invalid_json", status: 502, requiresReconciliation: true },
+    { name: "provider error", result: () => Promise.resolve(jsonResponse({ error_code: -69, debug_message: "private details" }, 500)), kind: "provider_error", status: 500, requiresReconciliation: false },
+  ])("keeps only structured diagnostics for $name without retrying AddJournal", async ({ result, kind, status, requiresReconciliation }) => {
+    const fetchImpl = vi.fn().mockImplementation(result);
+    const client = new RivhitClient({ apiToken: token, fetchImpl });
+    await expect(client.addJournal({
+      sort_code: 1, customer_id_debit: 100, customer_id_credit: 200,
+      amount: 4, request_reference: "payper:200002:journal:1",
+      reference_date: "08112026", reference1: "200002", reference2: "RCP-1026",
+    })).rejects.toMatchObject({
+      reconciliationRequired: requiresReconciliation, failureKind: kind, httpStatus: status,
+    });
     expect(fetchImpl).toHaveBeenCalledOnce();
   });
 

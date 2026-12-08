@@ -75,11 +75,33 @@ describe("Rivhit journal dispatch", () => {
 
   test("an interrupted response is held without retrying or claiming success", async () => {
     const { store, provider } = fixture();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
     provider.addJournal.mockRejectedValue(new RivhitError("timeout", { reconciliationRequired: true }));
     await expect(processRivhitJournal("event-1", { store, provider })).resolves.toBe("uncertain");
     expect(provider.addJournal).toHaveBeenCalledOnce();
     expect(store.hold).toHaveBeenCalledWith("event-1", "provider_outcome_uncertain");
     expect(store.verify).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
+
+  test("records only safe provider diagnostics after an uncertain AddJournal result", async () => {
+    const { store, provider } = fixture();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    provider.addJournal.mockRejectedValue(new RivhitError("private token: secret-value", {
+      reconciliationRequired: true, failureKind: "provider_error",
+      httpStatus: 500, errorCode: -69,
+      debugMessage: "private customer and secret-value",
+    }));
+
+    await expect(processRivhitJournal("event-1", { store, provider })).resolves.toBe("uncertain");
+    expect(log).toHaveBeenCalledExactlyOnceWith("rivhit_add_journal_uncertain", {
+      entryId: "event-1", failureKind: "provider_error",
+      httpStatus: 500, providerCode: -69, retryable: false,
+    });
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/secret-value|private customer/);
+    expect(provider.addJournal).toHaveBeenCalledOnce();
+    expect(store.hold).toHaveBeenCalledWith("event-1", "provider_outcome_uncertain");
+    log.mockRestore();
   });
 
   test("a conflicting journal report blocks the post before dispatch", async () => {
@@ -92,12 +114,14 @@ describe("Rivhit journal dispatch", () => {
 
   test("a failed provider response cannot be dispatched again by duplicate delivery", async () => {
     const { store, provider } = fixture();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
     provider.addJournal.mockRejectedValueOnce(new Error("connection lost after submit"));
     await expect(processRivhitJournal("event-1", { store, provider })).resolves.toBe("uncertain");
     store.claim.mockResolvedValueOnce(null);
     await expect(processRivhitJournal("event-1", { store, provider })).resolves.toBe("already_claimed");
     expect(provider.addJournal).toHaveBeenCalledTimes(1);
     expect(store.hold).toHaveBeenCalledWith("event-1", "provider_outcome_uncertain");
+    log.mockRestore();
   });
 
   test("an unavailable preflight report blocks dispatch without reserving", async () => {

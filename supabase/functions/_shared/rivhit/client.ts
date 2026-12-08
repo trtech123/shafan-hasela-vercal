@@ -55,6 +55,8 @@ interface RivhitErrorOptions {
   errorCode?: number | null;
   clientMessage?: string | null;
   debugMessage?: string | null;
+  failureKind?: "network_timeout" | "network_failure" | "body_read_failure"
+    | "invalid_json" | "provider_error" | "invalid_response";
 }
 
 export class RivhitError extends Error {
@@ -64,6 +66,7 @@ export class RivhitError extends Error {
   errorCode: number | null;
   clientMessage: string | null;
   debugMessage: string | null;
+  failureKind: RivhitErrorOptions["failureKind"] | null;
 
   constructor(message: string, options: RivhitErrorOptions = {}) {
     super(message);
@@ -74,6 +77,7 @@ export class RivhitError extends Error {
     this.errorCode = options.errorCode ?? null;
     this.clientMessage = options.clientMessage ?? null;
     this.debugMessage = options.debugMessage ?? null;
+    this.failureKind = options.failureKind ?? null;
   }
 }
 
@@ -127,11 +131,25 @@ export class RivhitClient {
         body: JSON.stringify({ ...request, api_token: this.apiToken }),
         signal: AbortSignal.timeout(this.timeoutMs),
       });
-    } catch {
-      throw new RivhitError("Rivhit network request failed", { retryable: true });
+    } catch (cause) {
+      const timeout = cause instanceof Error
+        && (cause.name === "TimeoutError" || cause.name === "AbortError");
+      throw new RivhitError("Rivhit network request failed", {
+        retryable: true,
+        failureKind: timeout ? "network_timeout" : "network_failure",
+      });
     }
 
-    const raw = await response.text();
+    let raw: string;
+    try {
+      raw = await response.text();
+    } catch {
+      throw new RivhitError("Rivhit response body could not be read", {
+        reconciliationRequired: method === "Accounting.AddJournal" || method === "Document.New",
+        httpStatus: response.status,
+        failureKind: "body_read_failure",
+      });
+    }
     let envelope: RivhitEnvelope;
     try {
       envelope = JSON.parse(raw) as RivhitEnvelope;
@@ -140,6 +158,7 @@ export class RivhitClient {
         retryable: response.status >= 500 || response.status === 408 || response.status === 429,
         reconciliationRequired: method === "Document.New" && response.ok,
         httpStatus: response.status,
+        failureKind: "invalid_json",
       });
     }
 
@@ -162,6 +181,7 @@ export class RivhitClient {
           errorCode,
           clientMessage,
           debugMessage,
+          failureKind: "provider_error",
         },
       );
     }
@@ -248,6 +268,7 @@ export class RivhitClient {
         && (error.retryable || error.reconciliationRequired)) {
         throw new RivhitError("Rivhit journal outcome requires reconciliation", {
           reconciliationRequired: true, httpStatus: error.httpStatus,
+          failureKind: error.failureKind ?? undefined,
         });
       }
       throw error;
@@ -260,6 +281,7 @@ export class RivhitClient {
       || !Number.isSafeInteger(line) || month! < 1 || month! > 12 || line! < 1) {
       throw new RivhitError("Rivhit journal response lacks a valid journal reference", {
         reconciliationRequired: true,
+        failureKind: "invalid_response",
       });
     }
     return { year: year!, month: month!, line: line! };

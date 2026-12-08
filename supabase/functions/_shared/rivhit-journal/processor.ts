@@ -1,6 +1,7 @@
 import type {
   RivhitJournalDraft, RivhitJournalReportRow, RivhitJournalResult,
 } from "../rivhit/types.ts";
+import { RivhitError } from "../rivhit/client.ts";
 
 export interface ClaimedJournal {
   id: string;
@@ -89,7 +90,16 @@ export async function processRivhitJournal(
   let result: RivhitJournalResult;
   try {
     result = await provider.addJournal(claim.draft);
-  } catch {
+  } catch (error) {
+    const providerError = error instanceof RivhitError ? error : null;
+    // Never log provider response bodies, exception messages, request payloads or secrets.
+    console.error("rivhit_add_journal_uncertain", {
+      entryId: eventId,
+      failureKind: providerError?.failureKind ?? "unknown",
+      httpStatus: providerError?.httpStatus ?? null,
+      providerCode: providerError?.errorCode ?? null,
+      retryable: providerError?.retryable ?? null,
+    });
     await store.hold(eventId, "provider_outcome_uncertain");
     return "uncertain";
   }
