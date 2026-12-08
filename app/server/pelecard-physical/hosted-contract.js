@@ -19,7 +19,7 @@ const safeUrl = value => {
 };
 
 export function buildPhysicalPayperParameters(intent) {
-  if (!record(intent) || intent.register !== '004' ||
+  if (!record(intent) || !['004', '005', '006'].includes(intent.register) ||
     !Number.isSafeInteger(intent.amountMinor) || intent.amountMinor < 1 ||
     !text(intent.id, 100) || !/^[A-Za-z0-9_-]+$/.test(intent.id))
     throw new Error('physical_intent_invalid');
@@ -67,6 +67,7 @@ export function buildPhysicalPayperParameters(intent) {
 }
 
 export function buildHostedEmvRequest(intent, credentials, urls) {
+  if (intent?.register !== '004') throw new Error('physical_intent_invalid');
   const payperParameters = buildPhysicalPayperParameters(intent);
   if (!record(credentials) || !/^\d{10}$/.test(credentials.terminal) ||
     !text(credentials.user, 100) || !text(credentials.password, 200) || !record(urls))

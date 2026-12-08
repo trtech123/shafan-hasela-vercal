@@ -29,6 +29,17 @@ test('direct J4 reuses frozen hosted invoice lines without a hosted session', ()
     /physical_amount_mismatch/);
 });
 
+test('direct J4 can build the same identified Payper invoice for CT20 shops 005 and 006 only', () => {
+  for (const register of ['004', '005', '006']) {
+    const document = buildPhysicalPayperParameters({ ...base, register });
+    assert.equal(document.typeDocument, 'Invoice-Receipt');
+    assert.equal(document.DataPayper.customer_name, base.billingSnapshot.name);
+    assert.equal(document.DataPayper.invoice_lines[0].price_per_unit, '5900');
+  }
+  assert.throws(() => buildPhysicalPayperParameters({ ...base, register: '003' }),
+    /physical_intent_invalid/);
+});
+
 test('hosted EMV request uses frozen gross lines, VAT and register 004', () => {
   const request = buildHostedEmvRequest(base, credentials, {
     goodUrl: 'https://example.test/return', errorUrl: 'https://example.test/return',
@@ -53,7 +64,8 @@ test('scheduled balance uses the frozen order line and explicit VAT decision', (
   assert.equal(request.PayperParameters.DataPayper.invoice_lines[0].price_per_unit, '11800');
 });
 test('hosted builder rejects another register, invalid billing, VAT and mismatched total', () => {
-  for (const change of [{ register: '003' }, { amountMinor: 11799 },
+  for (const change of [{ register: '003' }, { register: '005' }, { register: '006' },
+    { amountMinor: 11799 },
     { billingSnapshot: { ...base.billingSnapshot, identity: 'invalid' } },
     { billingSnapshot: { ...base.billingSnapshot, identity: '123456789' } },
     { billingSnapshot: { ...base.billingSnapshot, vatApplicable: null } }])

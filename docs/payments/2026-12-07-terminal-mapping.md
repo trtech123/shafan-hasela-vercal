@@ -37,6 +37,30 @@ when checked, but its operational status was `ממתין לאישור`. It is on
 candidate for 005 after business eligibility, document state and live balance
 are rechecked; do not send a charge on the strength of this survey.
 
+## 9 December acceptance-candidate audit
+
+All three approved, apparently unpaid Tiberias orders (`ORD-1025`, `ORD-1027`,
+`ORD-1028`) have an activity date of 6 July 2026 and totals of ILS 15,400 or
+ILS 6,750. Their current business collectability has not been confirmed, so
+none is nominated for a terminal test. A genuine new catalog sale is the
+safer acceptance candidate for 005; the active Tiberias catalog includes
+`כרטיס למתחם האקסטרים לשעה` at ILS 85. This is not authorization to sell it.
+
+Production has zero `products` rows with site `קפה אקסטרים`, zero orders with
+that site, and no separate cafeteria-products table. The only non-null
+`cafeteria_category` rows are one Tiberias food item and one product with NULL
+site. The catalog-frozen site guard must therefore keep standalone POS on 006
+blocked until a real cafe product with verified name, price and site is added
+through the normal product workflow. Relabeling an Acre product at checkout
+would silently misattribute revenue and is not an acceptable test shortcut.
+
+The direct J4 provider already sends selected `shopNumber`, but the shared
+Payper parameter builder rejected all registers except 004. A local targeted
+patch allows identified-customer direct J4 invoice parameters for CT20
+004/005/006 and keeps the hosted EMV builder explicitly restricted to 004.
+N86/003 remains rejected. The patch is not deployed and does not alter the
+separately gated general-customer document route.
+
 Production source at preparation: `2acfe337b112a63b3b811fedf13952af1ea10547`.
 At that preparation stage, no device assignment, gate, migration, charge or
 document was changed in Production.

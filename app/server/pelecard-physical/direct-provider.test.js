@@ -26,6 +26,24 @@ test('J4 includes Payper only when the separate direct invoice gate is enabled',
   assert.equal(bodies[1].PayperParameters.DataPayper.invoice_lines[0].price_per_unit, '1500');
 });
 
+test('identified CT20 shops 005 and 006 route one J4 request with one Payper invoice payload', async () => {
+  const bodies = [];
+  const provider = createPhysicalPelecardProvider({ terminalNumber: '2814926015',
+    user: 'synthetic', password: 'synthetic', fetcher: async (_url, options) => {
+      bodies.push(JSON.parse(options.body));
+      return new Response(JSON.stringify({ StatusCode: '510' }));
+    } });
+  for (const register of ['005', '006']) {
+    await provider.send({ merchantTerminal: '2814926015', register,
+      amountMinor: 1500, intentId: 'intent-1', payperSource: { ...source, register } });
+  }
+  assert.deepEqual(bodies.map(body => body.shopNumber), ['005', '006']);
+  assert.deepEqual(bodies.map(body => body.PayperParameters.typeDocument),
+    ['Invoice-Receipt', 'Invoice-Receipt']);
+  assert.deepEqual(bodies.map(body => body.PayperParameters.DataPayper.customer_name),
+    ['Synthetic Customer', 'Synthetic Customer']);
+});
+
 test('read-only J4 lookup reports a safe nonfinal status without sending a debit', async () => {
   const urls = [];
   const fetcher = async url => {
