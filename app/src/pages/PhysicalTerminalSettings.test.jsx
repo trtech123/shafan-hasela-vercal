@@ -10,7 +10,7 @@ vi.mock('@/lib/AuthContext', () => ({ useAuth: () => ({ user: { role: state.role
 vi.mock('@/api/supabaseClient', () => ({ supabase: { rpc: state.rpc, from: state.from } }));
 
 const devices = [
-  { registerNumber: '003', model: 'N86', label: 'N86 — 003', enabled: false, cashRegisterCode: null },
+  { registerNumber: '003', model: 'N86', serialNumber: 'N860W0Y7512', label: 'N86 — 003', enabled: false, cashRegisterCode: null },
   ...['004', '005', '006'].map(number => ({ registerNumber: number, model: 'CT20', label: `CT20 — ${number}`, enabled: false, cashRegisterCode: null })),
 ];
 
@@ -23,20 +23,21 @@ function renderPage() {
 
 afterEach(() => { cleanup(); state.rpc.mockReset(); state.from.mockReset(); state.role = 'admin'; });
 
-test('admin sees four fixed devices and can assign a workstation', async () => {
+test('admin sees four fixed devices and can assign a workstation while N86 remains disabled', async () => {
   state.rpc.mockImplementation(async name => name === 'list_physical_terminal_settings'
     ? { data: devices, error: null }
-    : { data: { ...devices[0], label: 'Front desk', enabled: true, cashRegisterCode: 'FRONT' }, error: null });
+    : { data: { ...devices[0], label: 'Front desk', cashRegisterCode: 'FRONT' }, error: null });
   state.from.mockReturnValue({ select: () => ({ order: async () => ({ data: [{ code: 'FRONT', name: 'Front desk', active: true }], error: null }) }) });
   renderPage();
   expect(await screen.findByText('N86 — 003')).toBeInTheDocument();
+  expect(screen.getByText('N860W0Y7512')).toBeInTheDocument();
   expect(screen.getByText('CT20 — 006')).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('שם מסופון 003'), { target: { value: 'Front desk' } });
   fireEvent.change(screen.getByLabelText('עמדת קופה 003'), { target: { value: 'FRONT' } });
-  fireEvent.click(screen.getByLabelText('מסופון 003 פעיל'));
+  expect(screen.getByLabelText('מסופון 003 פעיל')).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'שמירת מסופון 003' }));
   await waitFor(() => expect(state.rpc).toHaveBeenCalledWith('save_physical_terminal_setting', {
-    p_register_number: '003', p_label: 'Front desk', p_enabled: true, p_cash_register_code: 'FRONT',
+    p_register_number: '003', p_label: 'Front desk', p_enabled: false, p_cash_register_code: 'FRONT',
   }));
 });
 

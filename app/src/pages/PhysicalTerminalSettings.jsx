@@ -80,6 +80,7 @@ export default function PhysicalTerminalSettings() {
         const number = device.registerNumber;
         return <section key={number} className="rounded-xl border bg-white p-5 shadow-sm space-y-4">
           <h2 className="text-lg font-semibold">{device.model} — {number}</h2>
+          {device.serialNumber && <p className="text-sm text-slate-600">מספר סידורי: <span dir="ltr">{device.serialNumber}</span></p>}
           <label className="block text-sm">שם מסופון {number}
             <input className="mt-1 block w-full rounded-lg border p-2" value={draft.label}
               onChange={event => update(number, { label: event.target.value })} />
@@ -96,11 +97,13 @@ export default function PhysicalTerminalSettings() {
             <select className="mt-1 block w-full rounded-lg border p-2" value={draft.accountingSite || ''}
               onChange={event => update(number, { accountingSite: event.target.value || null })}>
               <option value="">טרם אומת</option>
-              {ACCOUNTING_SITES.map(site => <option key={site} value={site}>{site}</option>)}
+              {ACCOUNTING_SITES.filter(site => site === (number === '005' ? 'טבריה' : 'קפה אקסטרים'))
+                .map(site => <option key={site} value={site}>{site}</option>)}
             </select>
           </label>}
           <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={draft.enabled} onChange={event => update(number, { enabled: event.target.checked })} />
+            <input type="checkbox" checked={draft.enabled} disabled={number === '003'}
+              onChange={event => update(number, { enabled: event.target.checked })} />
             מסופון {number} פעיל
           </label>
           <button type="button" disabled={saving !== null || (draft.enabled &&

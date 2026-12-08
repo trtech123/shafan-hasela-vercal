@@ -2,12 +2,42 @@
 -- New devices cannot be enabled or reserve a payment until their accounting site is set.
 BEGIN;
 
+ALTER TABLE public.physical_terminal_devices ADD COLUMN serial_number text;
+UPDATE public.physical_terminal_devices
+  SET serial_number = CASE register_number
+    WHEN '003' THEN 'N860W0Y7512'
+    WHEN '004' THEN 'CT20P122138'
+    WHEN '005' THEN 'CT20P122136'
+    WHEN '006' THEN 'CT20P122133'
+  END;
+ALTER TABLE public.physical_terminal_devices
+  ALTER COLUMN serial_number SET NOT NULL,
+  ADD CONSTRAINT physical_device_serial_unique UNIQUE (serial_number),
+  ADD CONSTRAINT physical_device_serial_mapping CHECK (
+    (register_number='003' AND serial_number='N860W0Y7512') OR
+    (register_number='004' AND serial_number='CT20P122138') OR
+    (register_number='005' AND serial_number='CT20P122136') OR
+    (register_number='006' AND serial_number='CT20P122133'));
 ALTER TABLE public.physical_terminal_devices
   ADD COLUMN accounting_site text
   CHECK (accounting_site IN ('עכו','טבריה','נוף הגליל','שטח','פודטראק','קפה אקסטרים','ויה פרטה'));
+UPDATE public.physical_terminal_devices
+  SET accounting_site = CASE register_number
+    WHEN '003' THEN 'פודטראק'
+    WHEN '005' THEN 'טבריה'
+    WHEN '006' THEN 'קפה אקסטרים'
+  END
+  WHERE register_number IN ('003','005','006');
 ALTER TABLE public.physical_terminal_devices
   ADD CONSTRAINT physical_new_device_site_required
-  CHECK (register_number='004' OR NOT enabled OR accounting_site IS NOT NULL);
+  CHECK (register_number='004' OR NOT enabled OR accounting_site IS NOT NULL),
+  ADD CONSTRAINT physical_n86_requires_separate_acceptance
+  CHECK (register_number<>'003' OR NOT enabled),
+  ADD CONSTRAINT physical_device_accounting_site_mapping CHECK (
+    accounting_site IS NULL OR register_number='004' OR
+    (register_number='003' AND accounting_site='פודטראק') OR
+    (register_number='005' AND accounting_site='טבריה') OR
+    (register_number='006' AND accounting_site='קפה אקסטרים'));
 
 CREATE FUNCTION public.guard_physical_device_site_change() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
@@ -79,7 +109,7 @@ BEGIN
     RAISE EXCEPTION 'administrator_required' USING ERRCODE='42501';
   END IF;
   SELECT coalesce(jsonb_agg(jsonb_build_object(
-    'registerNumber',d.register_number,'model',d.model,'label',d.label,
+    'registerNumber',d.register_number,'model',d.model,'serialNumber',d.serial_number,'label',d.label,
     'enabled',d.enabled,'cashRegisterCode',d.cash_register_code,
     'accountingSite',d.accounting_site
   ) ORDER BY d.register_number),'[]'::jsonb) INTO settings
@@ -104,6 +134,11 @@ BEGIN
        ('עכו','טבריה','נוף הגליל','שטח','פודטראק','קפה אקסטרים','ויה פרטה')) THEN
     RAISE EXCEPTION 'physical_setting_invalid' USING ERRCODE='23514';
   END IF;
+  IF p_accounting_site IS NOT NULL AND
+    ((p_register_number='005' AND p_accounting_site<>'טבריה') OR
+     (p_register_number='006' AND p_accounting_site<>'קפה אקסטרים')) THEN
+    RAISE EXCEPTION 'physical_site_mismatch' USING ERRCODE='23514';
+  END IF;
   IF p_cash_register_code IS NOT NULL AND NOT EXISTS (
     SELECT 1 FROM public.cash_registers WHERE code=p_cash_register_code AND active FOR SHARE
   ) THEN RAISE EXCEPTION 'physical_workstation_unavailable' USING ERRCODE='23514'; END IF;
@@ -113,7 +148,7 @@ BEGIN
     WHERE register_number=p_register_number RETURNING * INTO device;
   IF NOT FOUND THEN RAISE EXCEPTION 'physical_device_unknown' USING ERRCODE='23514'; END IF;
   RETURN jsonb_build_object(
-    'registerNumber',device.register_number,'model',device.model,'label',device.label,
+    'registerNumber',device.register_number,'model',device.model,'serialNumber',device.serial_number,'label',device.label,
     'enabled',device.enabled,'cashRegisterCode',device.cash_register_code,
     'accountingSite',device.accounting_site);
 END $$;

@@ -21,7 +21,8 @@ async function isolatedDatabase() {
       register_number text PRIMARY KEY,model text NOT NULL,label text NOT NULL,
       enabled boolean NOT NULL,cash_register_code text,updated_at timestamptz,updated_by uuid);
     INSERT INTO public.physical_terminal_devices(register_number,model,label,enabled,cash_register_code)
-      VALUES ('004','CT20','Existing',true,'GENERAL'),('005','CT20','Tiberias Park',false,NULL),
+      VALUES ('003','N86','Tiberias Food Truck',false,NULL),
+             ('004','CT20','Existing',true,'GENERAL'),('005','CT20','Tiberias Park',false,NULL),
              ('006','CT20','Acre Cafe',false,NULL);
     CREATE TABLE public.orders(id uuid PRIMARY KEY,site text NOT NULL);
     CREATE TABLE public.payment_transactions(
@@ -42,7 +43,22 @@ describe('physical terminal accounting site migration', () => {
     try {
       const settings = await db.query('SELECT public.list_physical_terminal_settings() AS value');
       expect(settings.rows[0].value.find(row => row.registerNumber === '004').accountingSite).toBeNull();
-      await expect(db.query("UPDATE public.physical_terminal_devices SET enabled=true,cash_register_code='TIBERIAS_PARK' WHERE register_number='005'"))
+      expect(settings.rows[0].value.find(row => row.registerNumber === '003').serialNumber).toBe('N860W0Y7512');
+      expect(settings.rows[0].value.find(row => row.registerNumber === '003').accountingSite).toBe('פודטראק');
+      expect(settings.rows[0].value.find(row => row.registerNumber === '004').serialNumber).toBe('CT20P122138');
+      expect(settings.rows[0].value.find(row => row.registerNumber === '005').serialNumber).toBe('CT20P122136');
+      expect(settings.rows[0].value.find(row => row.registerNumber === '005').accountingSite).toBe('טבריה');
+      expect(settings.rows[0].value.find(row => row.registerNumber === '006').serialNumber).toBe('CT20P122133');
+      expect(settings.rows[0].value.find(row => row.registerNumber === '006').accountingSite).toBe('קפה אקסטרים');
+      await expect(db.query("UPDATE public.physical_terminal_devices SET serial_number='CT20P122133' WHERE register_number='005'"))
+        .rejects.toThrow();
+      await expect(db.query("SELECT public.save_physical_terminal_setting_with_site('005','Tiberias Park',false,'TIBERIAS_PARK','עכו')"))
+        .rejects.toThrow(/physical_site_mismatch/);
+      await expect(db.query("UPDATE public.physical_terminal_devices SET accounting_site='עכו' WHERE register_number='005'"))
+        .rejects.toThrow();
+      const inactive = await db.query("SELECT enabled,cash_register_code FROM public.physical_terminal_devices WHERE register_number='005'");
+      expect(inactive.rows[0]).toEqual({ enabled: false, cash_register_code: null });
+      await expect(db.query("UPDATE public.physical_terminal_devices SET enabled=true,cash_register_code='TIBERIAS_PARK' WHERE register_number='003'"))
         .rejects.toThrow();
       const existing = await db.query("SELECT enabled,cash_register_code FROM public.physical_terminal_devices WHERE register_number='004'");
       expect(existing.rows[0]).toEqual({ enabled: true, cash_register_code: 'GENERAL' });
