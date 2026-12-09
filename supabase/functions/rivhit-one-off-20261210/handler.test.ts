@@ -2,9 +2,11 @@ import {
   BATCH_ID,
   createOneOffHandler,
   ENTRY_ID,
+  shortReferenceDraft,
   type OneOffDependencies,
 } from "./handler.ts";
 import type { RivhitJournalReportRow } from "../_shared/rivhit/types.ts";
+import { processRivhitJournal } from "../_shared/rivhit-journal/processor.ts";
 
 function assert(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message);
@@ -190,4 +192,62 @@ Deno.test("uncertain outcome never triggers another attempt", async () => {
     f.calls.finish[0] === "uncertain:execution_error_after_claim",
     "uncertainty not recorded",
   );
+});
+
+Deno.test("the approved draft uses short provider references without rewriting the original", () => {
+  const corrected = shortReferenceDraft(entry);
+  assert(corrected.reference1 === "200010", "incorrect Payper reference");
+  assert(corrected.reference2 === "RCP-1052", "incorrect sale reference");
+  assert(corrected.request_reference === "SF200010", "incorrect request reference");
+  const { reference1, reference2, request_reference, ...financial } = corrected;
+  const { reference1: originalFirst, reference2: originalSecond,
+    request_reference: originalRequest, ...originalFinancial } = entry.draft;
+  assert(JSON.stringify(financial) === JSON.stringify(originalFinancial), "financial fields changed");
+  assert(originalFirst === BATCH_ID && originalSecond === `SF-${BATCH_ID}`
+    && originalRequest === `shafan:daily:${BATCH_ID}`, "original link changed");
+  let rejected = false;
+  try { shortReferenceDraft({ ...entry, draft: { ...entry.draft, amount: 2 } }); }
+  catch { rejected = true; }
+  assert(rejected, "different entry payload accepted");
+});
+
+Deno.test("a short reference overlap blocks even without matching amounts or VAT", async () => {
+  const f = fixture({
+    reports: async () => [{
+      journal_id: 11, journal_year: 2026, journal_month: 12, sort_code: 1,
+      debit_customer_id: 1, credit_customer_id: 2,
+      reference1: "200010", reference2: null, reference_date: "10/12/2026",
+      total_amount: 2, total_vat: null, total_without_vat: null,
+    }],
+  });
+  assert((await f.send("run")).status === 409, "short reference overlap accepted");
+  assert(f.calls.claim === 0 && f.calls.process === 0, "short overlap posted");
+});
+
+Deno.test("processor sends one short draft and verifies the matching provider report", async () => {
+  let sends = 0;
+  let verified = 0;
+  const result = await processRivhitJournal(ENTRY_ID, {
+    store: {
+      claim: async () => ({ ...entry, draft: shortReferenceDraft(entry) }),
+      reserve: async () => true,
+      recordResponse: async () => {},
+      verify: async (_id, row) => { verified = row.journal_id; },
+      hold: async () => { throw new Error("matching read-back was held"); },
+    },
+    provider: {
+      addJournal: async (draft) => {
+        sends++;
+        assert(draft.request_reference === "SF200010", "wrong outbound reference");
+        return { year: 2026, month: 12, line: 42 };
+      },
+      journalsReport: async () => sends === 0 ? [] : [{
+        journal_id: 42, journal_year: 2026, journal_month: 12,
+        sort_code: 107, debit_customer_id: 51929, credit_customer_id: 51932,
+        reference1: "200010", reference2: "RCP-1052", reference_date: "03/12/2026",
+        total_amount: 1, total_vat: 0.15, total_without_vat: 0.85,
+      }],
+    },
+  });
+  assert(result === "verified" && sends === 1 && verified === 42, "wrong dispatch result");
 });

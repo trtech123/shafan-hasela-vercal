@@ -6,6 +6,11 @@ import type { RivhitJournalReportRow } from "../_shared/rivhit/types.ts";
 
 export const ENTRY_ID = "2ffe6e64-c46e-4393-b4ef-931a2c6d9dd6";
 export const BATCH_ID = "c4a9a83f-b71c-4536-9e18-93417abdc208";
+const PROVIDER_REFERENCES = {
+  reference1: "200010",
+  reference2: "RCP-1052",
+  request_reference: "SF200010",
+};
 const REPORT_DATES = [
   "03122026",
   "04122026",
@@ -73,19 +78,25 @@ function exactEntry(claim: ClaimedJournal | null): claim is ClaimedJournal {
     d.customer_id_credit === 51932;
 }
 
+export function shortReferenceDraft(claim: ClaimedJournal) {
+  if (!exactEntry(claim)) throw new Error("one_off_entry_mismatch");
+  return { ...claim.draft, ...PROVIDER_REFERENCES };
+}
+
 function overlapping(
   rows: RivhitJournalReportRow[],
   claim: ClaimedJournal,
 ): boolean {
   const d = claim.draft;
+  const references = [d.reference1, d.reference2,
+    PROVIDER_REFERENCES.reference1, PROVIDER_REFERENCES.reference2];
   return rows.some((row) =>
-    row.reference1 === d.reference1 ||
-    row.reference2 === d.reference2 ||
+    references.includes(row.reference1?.trim() ?? "") ||
+    references.includes(row.reference2?.trim() ?? "") ||
     (row.sort_code === d.sort_code &&
       row.debit_customer_id === d.customer_id_debit &&
       row.credit_customer_id === d.customer_id_credit &&
-      Math.round(row.total_amount * 100) === 100 &&
-      Math.round((row.total_vat ?? -1) * 100) === 15)
+      Math.abs(Math.round(row.total_amount * 100)) === 100)
   );
 }
 

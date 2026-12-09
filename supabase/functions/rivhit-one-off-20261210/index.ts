@@ -2,7 +2,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.106.1";
 import { RivhitClient } from "../_shared/rivhit/client.ts";
 import { processRivhitJournal } from "../_shared/rivhit-journal/processor.ts";
 import { SupabaseRivhitJournalStore } from "../_shared/rivhit-journal/repository.ts";
-import { createOneOffHandler, ENTRY_ID, withinRunWindow } from "./handler.ts";
+import { createOneOffHandler, ENTRY_ID, shortReferenceDraft, withinRunWindow } from "./handler.ts";
 import type {
   RivhitJournalDraft,
   RivhitJournalReportRow,
@@ -18,6 +18,14 @@ const db = createClient(url, service, {
 const provider = token
   ? new RivhitClient({ apiToken: token, timeoutMs: 12_000 })
   : null;
+
+class OneOffJournalStore extends SupabaseRivhitJournalStore {
+  override async claim(id: string) {
+    if (id !== ENTRY_ID) return null;
+    const entry = await super.claim(id);
+    return entry && { ...entry, draft: shortReferenceDraft(entry) };
+  }
+}
 
 async function rpcBoolean(name: string): Promise<boolean> {
   const { data, error } = await db.rpc(name);
@@ -75,7 +83,7 @@ const handler = createOneOffHandler({
       },
     };
     return processRivhitJournal(ENTRY_ID, {
-      store: new SupabaseRivhitJournalStore(db),
+      store: new OneOffJournalStore(db),
       provider: guardedProvider,
     });
   },

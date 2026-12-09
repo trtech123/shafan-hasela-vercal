@@ -29,6 +29,8 @@ BEGIN
       || pg_catalog.jsonb_build_object(
         'prior_uncertain_attempt','2026-12-08T21:00:09Z',
         'provider_absence_case',v_support_case,
+        'one_off_provider_references',pg_catalog.jsonb_build_object(
+          'reference1','200010','reference2','RCP-1052','request_reference','SF200010'),
         'rearm_day','2026-12-10')
   WHERE e.id='2ffe6e64-c46e-4393-b4ef-931a2c6d9dd6'::uuid
     AND e.batch_id='c4a9a83f-b71c-4536-9e18-93417abdc208'::uuid
