@@ -193,6 +193,14 @@ export default function CashRegister() {
   const { subtotal, discountAmount, total } = checkoutTotals;
   const discountValid = checkoutTotals.valid;
   const standaloneSite = verifiedStandaloneSite(cartItems);
+  const standalonePhysicalDevices = physicalDevices.filter(device =>
+    device.registerNumber !== '004' || standaloneSite === 'עכו');
+  const standalonePhysicalVisible = physicalAllowed && (standaloneSite === 'עכו' ||
+    standalonePhysicalDevices.length > 0);
+  const standaloneWorkstation = standalonePhysicalDevices.some(device =>
+    device.workstationCode === physicalWorkstation)
+    ? physicalWorkstation
+    : standalonePhysicalDevices.length === 1 ? standalonePhysicalDevices[0].workstationCode : '';
   useEffect(() => {
     if (screen === 'payment' && !collectionOrderId && !accountingSite && standaloneSite) {
       setAccountingSite(standaloneSite);
@@ -351,7 +359,7 @@ export default function CashRegister() {
 
   const handlePhysicalStart = async billing => {
     if (billing?.kind === 'walkin' && !physicalWalkinReady) return;
-    if (!standalonePhysicalGate || !physicalReady ||
+    if (!standalonePhysicalGate || !physicalReady || !standalonePhysicalVisible ||
       import.meta.env.VITE_PELECARD_PHYSICAL_ENABLED !== 'true' ||
       !canPayPhysical || linkedOrder?.id || !canHostedCart) return;
     if (!accountingSite) { toast.error('בחרו אתר מכירה לפני תחילת התשלום'); return; }
@@ -368,7 +376,7 @@ export default function CashRegister() {
     setPhysicalBusy(true);
     try {
       const result = await (direct ? startDirectPhysical : startHostedPhysical)(supabase, { requestKey, cart, billing,
-        workstationCode: physicalWorkstation || null });
+        workstationCode: standaloneWorkstation || null });
       if (direct || result.state !== 'pending' || !result.redirectUrl)
         navigate('/payment/physical', { state: { checkoutId: requestKey, cart } });
     } catch (reason) {
@@ -434,24 +442,24 @@ export default function CashRegister() {
           check: noncardEnabled.check && accountingSite === standaloneSite && Boolean(standaloneSite) }}
         walkinCashEnabled={walkinCashEnabled && !linkedOrder?.id}
         walkinCardEnabled={walkinCardEnabled && !linkedOrder?.id}
-        physicalWalkinEnabled={physicalWalkinReady && !linkedOrder?.id}
+        physicalWalkinEnabled={physicalWalkinReady && standalonePhysicalVisible && !linkedOrder?.id}
         onPelecard={handlePelecardStart}
         pelecardBusy={digitalBusy}
         paymentError={paymentError || (!standaloneSite
           ? 'לסל זה אין מתחם מאומת בקטלוג. התשלום חסום עד לשיוך הפריטים.' : '')}
         onPhysicalTerminal={handlePhysicalStart}
         physicalTerminalBusy={physicalBusy}
-        physicalDevices={physicalDevices}
-        physicalWorkstation={physicalWorkstation}
+        physicalDevices={standalonePhysicalDevices}
+        physicalWorkstation={standaloneWorkstation}
         onPhysicalWorkstationChange={value => {
           setPhysicalWorkstation(value);
           if (value) localStorage.setItem('pelecard.physicalWorkstation.v1', value);
           else localStorage.removeItem('pelecard.physicalWorkstation.v1');
         }}
-        physicalTerminalVisible={Boolean(standalonePhysicalGate && physicalFlag && physicalAllowed)}
-        physicalTerminalSelectable={Boolean(standalonePhysicalGate && physicalFlag && physicalAllowed &&
+        physicalTerminalVisible={Boolean(standalonePhysicalGate && physicalFlag && standalonePhysicalVisible)}
+        physicalTerminalSelectable={Boolean(standalonePhysicalGate && physicalFlag && standalonePhysicalVisible &&
           canPayPhysical && canHostedCart && !linkedOrder?.id && !physicalBusy)}
-        physicalTerminalEnabled={Boolean(standalonePhysicalGate && physicalFlag && physicalReady &&
+        physicalTerminalEnabled={Boolean(standalonePhysicalGate && physicalFlag && physicalReady && standalonePhysicalVisible &&
           canPayPhysical && canHostedCart && !linkedOrder?.id && !physicalBusy)}
         pelecardEnabled={canPayOrder && (Boolean(linkedOrder?.id)||canHostedCart)}
         pelecardHint={linkedOrder?.id?'מעבר לתשלום ההזמנה השמורה; הסכום לפי ההזמנה':

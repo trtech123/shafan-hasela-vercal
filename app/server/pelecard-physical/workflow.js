@@ -136,6 +136,7 @@ export function createPhysicalWorkflow(deps) {
       if (!PHYSICAL_REGISTERS.includes(register) ||
         (deps.allowedRegisters && !deps.allowedRegisters.includes(register)))
         throw new Error('physical_register_unassigned');
+      if (register === '004' && cart.site !== 'עכו') throw new Error('physical_site_mismatch');
       const calculated = await deps.calculateCart(cart, actorRole);
       if (!validAmount(calculated?.amountMinor) || !Array.isArray(calculated.items) || !calculated.items.length)
         throw new Error('physical_cart_invalid');

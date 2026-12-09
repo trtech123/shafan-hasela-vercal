@@ -47,12 +47,22 @@ test('walk-in cart reserves only through the separate route', async () => {
     reserveWalkin: async input => { calls.push(input); return { id: intent.id,
       register: '004', amountMinor: 100 }; } });
   await workflow.start({ actorId: 'actor-1', actorRole: 'cashier', workstationId: 'GENERAL',
-    requestKey: 'request-1', cart: { site: 'פודטראק' }, billing: { kind: 'walkin' } });
+    requestKey: 'request-1', cart: { site: 'עכו' }, billing: { kind: 'walkin' } });
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0].billing, { kind: 'walkin' });
   await assert.rejects(workflow.start({ actorId: 'actor-1', actorRole: 'cashier',
     workstationId: 'GENERAL', requestKey: 'request-2', cart: {},
     billing: { kind: 'walkin', identity: '123456789' } }), /physical_walkin_disabled/);
+});
+test('004 rejects standalone carts from another site before reservation', async () => {
+  for (const billing of [{ kind: 'walkin' }, { kind: 'person' }]) {
+    const workflow = createPhysicalWorkflow({ enabled: true, walkinEnabled: true,
+      merchantTerminal: '2814926015', registerForWorkstation: async () => '004',
+      calculateCart: async () => { throw Error('must reject before repricing or reservation'); } });
+    await assert.rejects(workflow.start({ actorId: 'actor-1', actorRole: 'admin',
+      workstationId: 'GENERAL', requestKey: 'request-1', cart: { site: 'טבריה' }, billing }),
+    /physical_site_mismatch/);
+  }
 });
 test('worker refuses a non-accepted order before claiming or sending J4', async () => {
   let claimed = false;
