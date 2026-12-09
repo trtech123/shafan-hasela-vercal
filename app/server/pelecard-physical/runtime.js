@@ -13,13 +13,12 @@ export function createPhysicalRuntime(env, overrides = {}) {
   const database = overrides.database ?? createPhysicalDatabase(env);
   const cloudWorkerEnabled = env.PELECARD_PHYSICAL_CLOUD_WORKER_ENABLED === 'true';
   const directUiEnabled = env.PELECARD_PHYSICAL_DIRECT_UI_ENABLED === 'true';
-  // Existing POS site triggers freeze the active catalog site. Keep this
-  // separate route off until its own controlled card-present acceptance.
+  // Standalone sales use the workstation's verified accounting site.
   const posEnabled = env.PELECARD_PHYSICAL_POS_ENABLED === 'true' &&
     config.enabled && config.dispatchEnabled && config.payperEnabled &&
     cloudWorkerEnabled && directUiEnabled;
   const walkinEnabled = posEnabled && env.PELECARD_PHYSICAL_WALKIN_ENABLED === 'true';
-  const repository = createPhysicalRepository(database, { verifyStandaloneSite: posEnabled });
+  const repository = createPhysicalRepository(database);
   const authClient = overrides.authClient ?? createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY,
     { auth: { autoRefreshToken: false, persistSession: false } });
   const provider = config.enabled

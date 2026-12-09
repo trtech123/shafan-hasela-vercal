@@ -25,7 +25,7 @@ function single(result) {
 }
 
 /** Service-role database adapter. No browser input is used as an amount or register. */
-export function createPhysicalRepository(database, { verifyStandaloneSite = false } = {}) {
+export function createPhysicalRepository(database) {
   async function finishApproved(intentId) {
     const final = single(await database.query(
       'SELECT public.finalize_physical_payment($1::uuid) AS result', [intentId]));
@@ -51,7 +51,8 @@ export function createPhysicalRepository(database, { verifyStandaloneSite = fals
     async listDevices() {
       const { rows } = await database.query(`
         SELECT d.register_number AS "registerNumber", d.model, d.label,
-          d.cash_register_code AS "workstationCode"
+          d.cash_register_code AS "workstationCode",
+          CASE WHEN d.register_number='004' THEN 'עכו' ELSE d.accounting_site END AS "accountingSite"
         FROM public.physical_terminal_devices d
         JOIN public.cash_registers c ON c.code=d.cash_register_code
         WHERE d.enabled AND c.active ORDER BY d.register_number
@@ -68,7 +69,7 @@ export function createPhysicalRepository(database, { verifyStandaloneSite = fals
       return rows?.length === 1 && rows[0].ready === true;
     },
     calculateCart: (cart, actorRole) =>
-      createPhysicalCartCalculator(database, actorRole, verifyStandaloneSite)(cart),
+      createPhysicalCartCalculator(database, actorRole)(cart),
     async reserve({ actorId, workstationId, requestKey, register: assigned, amountMinor, items, discount, billing, site }) {
       if (!uuid.test(actorId) || !uuid.test(requestKey) || !register.test(assigned) ||
         !Number.isSafeInteger(amountMinor) || amountMinor < 1 || amountMinor > 2_147_483_647)
@@ -81,7 +82,7 @@ export function createPhysicalRepository(database, { verifyStandaloneSite = fals
         linked_order_info: null,
         sale_date: `${dateParts.year}-${dateParts.month}-${dateParts.day}` };
       const result = single(await database.query(
-        'SELECT public.reserve_physical_payment($1::uuid,$2::uuid,$3::text,$4::integer,$5::jsonb,$6::jsonb) AS result',
+        'SELECT public.reserve_physical_station_payment($1::uuid,$2::uuid,$3::text,$4::integer,$5::jsonb,$6::jsonb,false) AS result',
         [actorId, requestKey, workstationId, amountMinor, snapshot, billingSnapshot(billing)]));
       if (!result || result.registerNumber !== assigned || !uuid.test(result.paymentId))
         throw new Error('physical_reservation_mismatch');
@@ -99,7 +100,7 @@ export function createPhysicalRepository(database, { verifyStandaloneSite = fals
         site: requireAccountingSite(site), linked_order_info: null,
         sale_date: `${parts.year}-${parts.month}-${parts.day}` };
       const result = single(await database.query(
-        'SELECT public.reserve_physical_walkin_payment($1::uuid,$2::uuid,$3::text,$4::integer,$5::jsonb) AS result',
+        "SELECT public.reserve_physical_station_payment($1::uuid,$2::uuid,$3::text,$4::integer,$5::jsonb,'{}'::jsonb,true) AS result",
         [actorId, requestKey, workstationId, amountMinor, snapshot]));
       if (!result || result.registerNumber !== assigned || !uuid.test(result.paymentId))
         throw new Error('physical_reservation_mismatch');

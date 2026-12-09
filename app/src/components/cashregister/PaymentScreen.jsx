@@ -407,7 +407,7 @@ export default function PaymentScreen({
           </ul>
         </div>
 
-        <label className="block space-y-2 text-sm font-medium text-slate-200">
+        {selectedMethod !== 'physical' && <label className="block space-y-2 text-sm font-medium text-slate-200">
           <span>אתר המכירה *</span>
           <select aria-label="אתר המכירה" className={inputCls} value={accountingSite}
             onChange={event => onAccountingSiteChange(event.target.value)}>
@@ -415,7 +415,7 @@ export default function PaymentScreen({
             {ACCOUNTING_SITES.map(site => <option key={site} value={site}>{site}</option>)}
           </select>
           {!accountingSite && <span className="block text-amber-300">נדרש אתר לפני תחילת תשלום</span>}
-        </label>
+        </label>}
 
         <fieldset className="space-y-3 rounded-2xl border border-slate-600 bg-slate-800/60 p-4">
           <legend className="px-2 font-semibold">סוג לקוח למכירה</legend>
@@ -497,7 +497,7 @@ export default function PaymentScreen({
                   physicalTerminalSelectable ? 'תשלום במסופון ממתין להפעלה מבוקרת' : 'תשלום במסופון מושבת עד לאימות מסלול פלאקארד והפעלתו'}</small></span>
             </button>
           )}
-          {selectedMethod === 'physical' && physicalDevices.length > 1 &&
+          {selectedMethod === 'physical' && physicalDevices.length > 0 &&
             <label className="block rounded-xl border border-slate-200 bg-white p-3 text-slate-800">
               מסופון לתשלום
               <select value={physicalWorkstation}
@@ -505,7 +505,7 @@ export default function PaymentScreen({
                 className="mt-2 w-full rounded-lg border border-slate-300 bg-white p-3">
                 <option value="">בחרו מסופון משויך</option>
                 {physicalDevices.map(device => <option key={device.registerNumber}
-                  value={device.workstationCode}>{device.label} · {device.registerNumber}</option>)}
+                    value={device.workstationCode}>{device.label} · {device.registerNumber} · {device.accountingSite}</option>)}
               </select>
             </label>}
           {PAYMENT_METHODS.map(method => {

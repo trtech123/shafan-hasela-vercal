@@ -54,16 +54,6 @@ test('walk-in cart reserves only through the separate route', async () => {
     workstationId: 'GENERAL', requestKey: 'request-2', cart: {},
     billing: { kind: 'walkin', identity: '123456789' } }), /physical_walkin_disabled/);
 });
-test('004 rejects standalone carts from another site before reservation', async () => {
-  for (const billing of [{ kind: 'walkin' }, { kind: 'person' }]) {
-    const workflow = createPhysicalWorkflow({ enabled: true, walkinEnabled: true,
-      merchantTerminal: '2814926015', registerForWorkstation: async () => '004',
-      calculateCart: async () => { throw Error('must reject before repricing or reservation'); } });
-    await assert.rejects(workflow.start({ actorId: 'actor-1', actorRole: 'admin',
-      workstationId: 'GENERAL', requestKey: 'request-1', cart: { site: 'טבריה' }, billing }),
-    /physical_site_mismatch/);
-  }
-});
 test('worker refuses a non-accepted order before claiming or sending J4', async () => {
   let claimed = false;
   const workflow = createPhysicalWorkflow({ enabled: true, dispatchEnabled: true,

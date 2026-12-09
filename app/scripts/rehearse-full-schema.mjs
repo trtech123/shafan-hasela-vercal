@@ -639,10 +639,12 @@ try {
     current = 'physical balance reservation on combined schema';
     const physicalOrder = '00000000-0000-4000-8000-000000000005';
     const priorPayment = '00000000-0000-4000-8000-000000000007';
+    const tiberiasActivity = (await db.query(`INSERT INTO public.activities(name,price_per_person,site)
+      VALUES('Tiberias test activity',1000,'טבריה') RETURNING id`)).rows[0].id;
     await db.query(`INSERT INTO public.orders(id,client_name,client_phone,client_email,organization,
       activity_id,activity_date,num_participants,price_per_person,payment_status,site)
       VALUES($1,'Group Contact','0500000000','billing@example.invalid','Test Group',
-        $2,current_date,1,1000,'לא שולם','עכו')`, [physicalOrder, activity]);
+        $2,current_date,1,1000,'לא שולם','טבריה')`, [physicalOrder, tiberiasActivity]);
     await db.query('SELECT public.link_order_customer($1,$2,0)', [physicalOrder, customer]);
     await db.query(`INSERT INTO public.payment_transactions(id,provider,operation,order_id,amount,currency,
       status,idempotency_key,checkout_snapshot,created_by)
@@ -668,7 +670,7 @@ try {
     // Exercise the new site-bound CT20 path without using unverified N86/003
     // or taking the existing 004 register lock needed by the hosted fixture.
     await db.query("INSERT INTO public.cash_registers(code,name,active) VALUES('TEST_005','Test 005',true)");
-    await db.query("UPDATE public.physical_terminal_devices SET enabled=true,cash_register_code='TEST_005',accounting_site='עכו' WHERE register_number='005'");
+    await db.query("UPDATE public.physical_terminal_devices SET enabled=true,cash_register_code='TEST_005' WHERE register_number='005'");
     let hostedRejected = false;
     try {
       await db.query(`INSERT INTO public.payment_transactions(provider,operation,order_id,amount,
@@ -691,14 +693,16 @@ try {
       } catch (error) { code = error.code; }
       assert.equal(code, '42501', `${role} cannot bypass the collection guard via the service RPC`);
     }
+    const physicalKey = (await db.query('SELECT gen_random_uuid() AS id')).rows[0].id;
     const physical = (await db.query(`SELECT public.reserve_physical_order_payment(
-      $1,gen_random_uuid(),'TEST_005',$2,60000) AS value`, [cashier, physicalOrder])).rows[0].value;
+      $1,$3,'TEST_005',$2,60000) AS value`, [cashier, physicalOrder, physicalKey])).rows[0].value;
     assert.equal(physical.amountMinor, 60000);
     const physicalBilling = (await db.query(
       'SELECT billing_snapshot FROM public.physical_payment_intents WHERE payment_id=$1',
       [physical.paymentId])).rows[0].billing_snapshot;
     assert.equal(physicalBilling.email, billing.email,
       'physical EMV must use the saved contact email when accounting email is blank');
+    await db.query('SELECT public.cancel_physical_reserved($1,$2)',[cashier, physicalKey]);
     if (hostedIncluded) {
       current = 'hosted EMV exact payment and document association on combined schema';
       const hostedOrder = '00000000-0000-4000-8000-000000000012';
@@ -1398,6 +1402,92 @@ try {
       has_function_privilege('service_role',
         'public.reserve_physical_walkin_payment(uuid,uuid,text,integer,jsonb)','EXECUTE') AS server`)).rows[0];
     assert.deepEqual(privileges, { browser: false, server: true });
+  } finally { await db.exec('ROLLBACK'); }
+
+  current = 'physical standalone accounting derives from CT20 workstation';
+  await db.exec('BEGIN');
+  try {
+    await db.exec(`INSERT INTO public.cash_registers(code,name,active)
+      VALUES ('STATION_006','Station 006',true);
+      UPDATE public.physical_terminal_devices SET enabled=false WHERE register_number='005';
+      UPDATE public.physical_terminal_devices SET enabled=true,cash_register_code='GENERAL' WHERE register_number='004';
+      UPDATE public.physical_terminal_devices SET enabled=true,cash_register_code='TEST_005' WHERE register_number='005';
+      UPDATE public.physical_terminal_devices SET enabled=true,cash_register_code='STATION_006' WHERE register_number='006';
+      UPDATE public.payper_walkin_control SET enabled=true,customer_system_id=244923,activated_at=clock_timestamp()-interval '1 hour' WHERE singleton;
+      UPDATE public.physical_walkin_control SET enabled=true,activated_at=clock_timestamp()-interval '1 hour' WHERE singleton;`);
+    const [productId, activityId] = ['00000000-0000-4000-8000-000000008901','00000000-0000-4000-8000-000000008902'];
+    await db.query(`INSERT INTO public.products(id,name,price,site,status)
+      VALUES($1,'Mixed station product',4,'פודטראק','פעיל')`, [productId]);
+    await db.query(`INSERT INTO public.activities(id,name,price_per_person,site,status)
+      VALUES($1,'Mixed station activity',7,'עכו','פעיל')`, [activityId]);
+    const cart = {schema_version:1,items:[
+      {id:productId,name:'Mixed station product',qty:1,customPrice:4},
+      {id:activityId,name:'Mixed station activity',qty:1,customPrice:7}],discount:null,
+      sale_date:new Date().toISOString().slice(0,10),linked_order_info:null};
+    const customer = {kind:'person',name:'Synthetic Customer',identity:'123456782',
+      email:'billing@example.invalid',vatApplicable:true};
+    const reserve = async (workstation, snapshot, details, isGeneral, requestKey, actor=cashier) =>
+      (await db.query(`SELECT public.reserve_physical_station_payment(
+        $1,coalesce($2::uuid,gen_random_uuid()),$3,1100,$4::jsonb,$5::jsonb,$6) AS value`,
+      [actor,requestKey??null,workstation,JSON.stringify(snapshot),JSON.stringify(details),isGeneral])).rows[0].value;
+    const rejected = async (operation, reason) => {
+      await db.exec('SAVEPOINT station_rejection');
+      try { await assert.rejects(operation,reason); }
+      finally { await db.exec('ROLLBACK TO SAVEPOINT station_rejection'); }
+    };
+    await rejected(()=>reserve('STATION_006',{...cart,site:'פודטראק'},{},true),/physical_site_mismatch/);
+    await rejected(()=>reserve('STATION_006',cart,{},true,null,operations),/physical_collection_forbidden/);
+    const stationPrivileges = (await db.query(`SELECT has_function_privilege('authenticated',
+      'public.reserve_physical_station_payment(uuid,uuid,text,integer,jsonb,jsonb,boolean)','EXECUTE') AS browser,
+      has_function_privilege('service_role',
+      'public.reserve_physical_station_payment(uuid,uuid,text,integer,jsonb,jsonb,boolean)','EXECUTE') AS server`)).rows[0];
+    assert.deepEqual(stationPrivileges,{browser:false,server:true});
+    for (const [register, workstation, expectedSite] of [
+      ['004','GENERAL','עכו'],['005','TEST_005','טבריה'],['006','STATION_006','קפה אקסטרים'],
+    ]) {
+      for (const walkin of [false,true]) {
+        const requestKey = (await db.query('SELECT gen_random_uuid() AS id')).rows[0].id;
+        const details = walkin ? {} : customer;
+        const payment = await reserve(workstation,cart,details,walkin,requestKey);
+        assert.equal(payment.registerNumber,register);
+        assert.equal((await reserve(workstation,cart,details,walkin,requestKey)).paymentId,payment.paymentId);
+        await rejected(()=>reserve(workstation==='GENERAL'?'STATION_006':'GENERAL',
+          cart,details,walkin,requestKey),/physical_request_conflict/);
+        const source = (await db.query(`SELECT pos_site,checkout_snapshot->>'site' AS site,
+          pos_catalog_site_resolved FROM public.payment_transactions WHERE id=$1`,[payment.paymentId])).rows[0];
+        assert.deepEqual(source,{pos_site:expectedSite,site:expectedSite,pos_catalog_site_resolved:true});
+        const reserved = await db.query('SELECT public.claim_physical_dispatch($1) AS claimed',[payment.paymentId]);
+        assert.equal(reserved.rows[0].claimed,true);
+        assert.equal((await db.query('SELECT public.claim_physical_dispatch($1) AS claimed',
+          [payment.paymentId])).rows[0].claimed,false);
+        const mockId = `889900${register}${walkin ? 1 : 0}`;
+        const docId = `987${register}`;
+        if (!walkin) {
+          await db.query('SELECT public.record_physical_first_response($1,$2::jsonb)',[payment.paymentId,JSON.stringify({
+            payment:{transactionId:mockId,amountMinor:1100},
+            document:{state:'succeeded',status:'Success',number:docId,url:`https://app.payper.co.il/public/invoice_show/${docId}`,
+              systemId:docId,documentId:docId},
+          })]);
+        }
+        await db.query('SELECT public.observe_physical_result($1,$2::jsonb)',[payment.paymentId,JSON.stringify({
+          status:'approved',intentId:payment.paymentId,merchantTerminal:'2814926015',register,amountMinor:1100,
+          transactionId:mockId,approvalId:mockId,uid:`synthetic${mockId}`})]);
+        const final = (await db.query('SELECT public.finalize_physical_payment($1) AS value',[payment.paymentId])).rows[0].value;
+        assert.equal(final.state,'succeeded');
+        assert.deepEqual((await db.query('SELECT pos_site FROM public.sales WHERE id=$1',[final.saleId])).rows,
+          [{pos_site:expectedSite}]);
+        if (walkin) {
+          await db.query('SELECT public.freeze_physical_walkin_payper_source($1)',[payment.paymentId]);
+          assert.deepEqual((await db.query(`SELECT source_facts->>'site' AS site,
+              source_facts->>'customerSystemId' AS customer FROM public.payper_document_ledger WHERE payment_id=$1`,
+            [payment.paymentId])).rows,[{site:expectedSite,customer:'244923'}]);
+        } else {
+          await db.query('SELECT public.record_physical_direct_document($1)',[payment.paymentId]);
+          assert.deepEqual((await db.query(`SELECT state,document_number FROM public.payper_document_ledger
+            WHERE payment_id=$1`,[payment.paymentId])).rows,[{state:'succeeded',document_number:docId}]);
+        }
+      }
+    }
   } finally { await db.exec('ROLLBACK'); }
 
   const installed = (await db.query(`SELECT count(*)::int AS tables FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace

@@ -42,14 +42,14 @@ describe('server-calculated physical cart', () => {
       discount: { type: 'הנחה כללית', mode: 'percentage', value: 100 } }))
       .rejects.toThrow('physical_discount_invalid');
   });
-  test('standalone route requires the active product catalog site to match the selected site', async () => {
-    const database = { query: vi.fn(async () => ({ rows: [{ name: 'Drink', price: '4.00',
-      status: 'פעיל', site: 'פודטראק' }] })) };
-    const calculator = createPhysicalCartCalculator(database, 'cashier', true);
-    expect((await calculator({ lines: [line], site: 'פודטראק' })).amountMinor).toBe(800);
-    await expect(calculator({ lines: [line], site: 'עכו' }))
-      .rejects.toThrow('physical_cart_site_unverified');
-    await expect(calculator({ lines: [{ ...line, kind: 'service' }], site: 'פודטראק' }))
-      .rejects.toThrow('physical_cart_site_unverified');
+  test('uses the current product and activity prices regardless of their catalog sites', async () => {
+    const activityId = '10000000-0000-4000-8000-000000000002';
+    const database = { query: vi.fn(async (_sql, [id]) => ({ rows: [id === activityId
+      ? { name: 'Activity', price: '7.00', status: 'פעיל', site: 'טבריה' }
+      : { name: 'Drink', price: '4.00', status: 'פעיל', site: 'פודטראק' }] })) };
+    const result = await createPhysicalCartCalculator(database)({
+      lines: [line, { id: activityId, kind: 'service', qty: 1 }], site: 'קפה אקסטרים' });
+    expect(result.amountMinor).toBe(1500);
+    expect(result.items.map(item => item.customPrice)).toEqual([4, 7]);
   });
 });

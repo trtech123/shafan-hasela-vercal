@@ -193,14 +193,10 @@ export default function CashRegister() {
   const { subtotal, discountAmount, total } = checkoutTotals;
   const discountValid = checkoutTotals.valid;
   const standaloneSite = verifiedStandaloneSite(cartItems);
-  const standalonePhysicalDevices = physicalDevices.filter(device =>
-    device.registerNumber !== '004' || standaloneSite === 'עכו');
-  const standalonePhysicalVisible = physicalAllowed && (standaloneSite === 'עכו' ||
-    standalonePhysicalDevices.length > 0);
-  const standaloneWorkstation = standalonePhysicalDevices.some(device =>
-    device.workstationCode === physicalWorkstation)
-    ? physicalWorkstation
-    : standalonePhysicalDevices.length === 1 ? standalonePhysicalDevices[0].workstationCode : '';
+  const standalonePhysicalDevices = physicalDevices.filter(device => device.accountingSite);
+  const standaloneDevice = standalonePhysicalDevices.find(device =>
+    device.workstationCode === physicalWorkstation) ??
+    (standalonePhysicalDevices.length === 1 ? standalonePhysicalDevices[0] : null);
   useEffect(() => {
     if (screen === 'payment' && !collectionOrderId && !accountingSite && standaloneSite) {
       setAccountingSite(standaloneSite);
@@ -211,8 +207,9 @@ export default function CashRegister() {
     hostedPreview=buildStandaloneCheckout(cartItems.map(item=>({kind:item.kind,id:item.id,qty:item.qty})),
       cartItems.map(item=>({kind:item.kind,id:item.id,name:item.name,price:Number(item.catalogPrice),status:'פעיל'})));
   }catch{/* The server makes the final eligibility decision. */}
-  const canHostedCart=Boolean(standaloneSite)&&accountingSite===standaloneSite&&discountValid&&(!appliedDiscount||user?.role==='admin')&&
+  const canUseCatalogCart=discountValid&&(!appliedDiscount||user?.role==='admin')&&
     hostedPreview&&cartItems.every((item,index)=>Number(item.customPrice)===hostedPreview.items[index].customPrice);
+  const canHostedCart=Boolean(standaloneSite)&&accountingSite===standaloneSite&&canUseCatalogCart;
   const productCategories = [...new Set(products.map(item => item.cafeteria_category).filter(Boolean))]
     .sort((a, b) => a.localeCompare(b, 'he'));
   const activityCategories = [...new Set(activities.map(item => item.category).filter(Boolean))]
@@ -359,16 +356,17 @@ export default function CashRegister() {
 
   const handlePhysicalStart = async billing => {
     if (billing?.kind === 'walkin' && !physicalWalkinReady) return;
-    if (!standalonePhysicalGate || !physicalReady || !standalonePhysicalVisible ||
+    if (!standalonePhysicalGate || !physicalReady ||
       import.meta.env.VITE_PELECARD_PHYSICAL_ENABLED !== 'true' ||
-      !canPayPhysical || linkedOrder?.id || !canHostedCart) return;
-    if (!accountingSite) { toast.error('בחרו אתר מכירה לפני תחילת התשלום'); return; }
+      !canPayPhysical || linkedOrder?.id || !canUseCatalogCart || !standaloneDevice) return;
     const cart = {
-      site: requireAccountingSite(accountingSite),
+      site: requireAccountingSite(standaloneDevice.accountingSite),
       lines: cartItems.map(item => ({ kind: item.kind, id: item.id, qty: item.qty })),
       discount: appliedDiscount ? { type: appliedDiscount.type, mode: appliedDiscount.mode, value: Number(appliedDiscount.value) } : null,
     };
-    physicalCheckoutId.current = checkoutKeyForCart(cart);
+    // One cart keeps its request key across station changes and payment-method
+    // retries. A previously reserved request cannot move to another terminal.
+    physicalCheckoutId.current = checkoutKeyForCart({ ...cart, site: standaloneSite || null });
     const requestKey = physicalCheckoutId.current;
     const direct = import.meta.env.VITE_PELECARD_PHYSICAL_DIRECT_ENABLED === 'true';
     localStorage.setItem('pelecard.physicalPending.v1', JSON.stringify({ requestKey,
@@ -376,7 +374,7 @@ export default function CashRegister() {
     setPhysicalBusy(true);
     try {
       const result = await (direct ? startDirectPhysical : startHostedPhysical)(supabase, { requestKey, cart, billing,
-        workstationCode: standaloneWorkstation || null });
+        workstationCode: standaloneDevice.workstationCode });
       if (direct || result.state !== 'pending' || !result.redirectUrl)
         navigate('/payment/physical', { state: { checkoutId: requestKey, cart } });
     } catch (reason) {
@@ -442,25 +440,25 @@ export default function CashRegister() {
           check: noncardEnabled.check && accountingSite === standaloneSite && Boolean(standaloneSite) }}
         walkinCashEnabled={walkinCashEnabled && !linkedOrder?.id}
         walkinCardEnabled={walkinCardEnabled && !linkedOrder?.id}
-        physicalWalkinEnabled={physicalWalkinReady && standalonePhysicalVisible && !linkedOrder?.id}
+        physicalWalkinEnabled={physicalWalkinReady && standalonePhysicalDevices.length > 0 && !linkedOrder?.id}
         onPelecard={handlePelecardStart}
         pelecardBusy={digitalBusy}
         paymentError={paymentError || (!standaloneSite
-          ? 'לסל זה אין מתחם מאומת בקטלוג. התשלום חסום עד לשיוך הפריטים.' : '')}
+          ? 'הסל כולל פריטים מאתרים שונים או ללא אתר בקטלוג. במסופון פיזי אתר המכירה נקבע לפי העמדה.' : '')}
         onPhysicalTerminal={handlePhysicalStart}
         physicalTerminalBusy={physicalBusy}
         physicalDevices={standalonePhysicalDevices}
-        physicalWorkstation={standaloneWorkstation}
+        physicalWorkstation={standaloneDevice?.workstationCode ?? ''}
         onPhysicalWorkstationChange={value => {
           setPhysicalWorkstation(value);
           if (value) localStorage.setItem('pelecard.physicalWorkstation.v1', value);
           else localStorage.removeItem('pelecard.physicalWorkstation.v1');
         }}
-        physicalTerminalVisible={Boolean(standalonePhysicalGate && physicalFlag && standalonePhysicalVisible)}
-        physicalTerminalSelectable={Boolean(standalonePhysicalGate && physicalFlag && standalonePhysicalVisible &&
-          canPayPhysical && canHostedCart && !linkedOrder?.id && !physicalBusy)}
-        physicalTerminalEnabled={Boolean(standalonePhysicalGate && physicalFlag && physicalReady && standalonePhysicalVisible &&
-          canPayPhysical && canHostedCart && !linkedOrder?.id && !physicalBusy)}
+        physicalTerminalVisible={Boolean(standalonePhysicalGate && physicalFlag && physicalAllowed)}
+        physicalTerminalSelectable={Boolean(standalonePhysicalGate && physicalFlag && physicalAllowed &&
+          canPayPhysical && canUseCatalogCart && !linkedOrder?.id && !physicalBusy)}
+        physicalTerminalEnabled={Boolean(standalonePhysicalGate && physicalFlag && physicalReady &&
+          standalonePhysicalDevices.length > 0 && canPayPhysical && canUseCatalogCart && !linkedOrder?.id && !physicalBusy)}
         pelecardEnabled={canPayOrder && (Boolean(linkedOrder?.id)||canHostedCart)}
         pelecardHint={linkedOrder?.id?'מעבר לתשלום ההזמנה השמורה; הסכום לפי ההזמנה':
           canHostedCart?`מתחם ${standaloneSite}; מחירי הקטלוג והסכום יאומתו בשרת לפני מעבר לפלאקארד`:

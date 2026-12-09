@@ -3,7 +3,7 @@ import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import {afterEach,beforeEach,describe,expect,test,vi} from 'vitest';
 
-const state=vi.hoisted(()=>({role:'admin',productSite:'עכו',navigate:vi.fn(),start:vi.fn(),physical:vi.fn(),direct:vi.fn(),availability:vi.fn()}));
+const state=vi.hoisted(()=>({role:'admin',productSite:'עכו',devices:[],navigate:vi.fn(),start:vi.fn(),physical:vi.fn(),direct:vi.fn(),availability:vi.fn()}));
 const productId='11111111-1111-4111-8111-111111111111';
 const orderId='33333333-3333-4333-8333-333333333333';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -21,7 +21,7 @@ vi.mock('sonner',()=>({toast:{error:vi.fn()}}));
 vi.mock('@/payments/posPayments',async importOriginal=>({...(await importOriginal()),startPosCheckout:(...args)=>state.start(...args)}));
 vi.mock('@/payments/physical/client',()=>({startHostedPhysical:(...args)=>state.physical(...args),
   startDirectPhysical:(...args)=>state.direct(...args),getPhysicalAvailability:(...args)=>state.availability(...args),
-  requestPhysicalPayment:vi.fn(async()=>[{registerNumber:'004',workstationCode:'GENERAL',model:'CT20',label:'CT20'}])}));
+  requestPhysicalPayment:vi.fn(async()=>state.devices)}));
 import CashRegister from './CashRegister';
 
 async function addVerifiedProduct(){
@@ -30,20 +30,30 @@ async function addVerifiedProduct(){
   fireEvent.click(screen.getByText('add product'));
 }
 
-beforeEach(()=>state.availability.mockImplementation(async()=>({visible:true,ready:true,
-  route:import.meta.env.VITE_PELECARD_PHYSICAL_DIRECT_ENABLED==='true'?'direct':'hosted'})));
+beforeEach(()=>{
+  state.devices=[{registerNumber:'004',workstationCode:'GENERAL',model:'CT20',label:'CT20',accountingSite:'עכו'}];
+  state.availability.mockImplementation(async()=>({visible:true,ready:true,
+    route:import.meta.env.VITE_PELECARD_PHYSICAL_DIRECT_ENABLED==='true'?'direct':'hosted'}));
+});
 afterEach(()=>{cleanup();state.navigate.mockReset();state.start.mockReset();state.physical.mockReset();state.direct.mockReset();state.availability.mockReset();state.role='admin';state.productSite='עכו';vi.unstubAllEnvs();sessionStorage.clear();localStorage.clear()});
 describe('Cash Register hosted routes',()=>{
-  test('does not offer 004 for a cart from another accounting site',async()=>{
+  test('uses the chosen station site for a mixed product and activity cart',async()=>{
     vi.stubEnv('VITE_STANDALONE_CT20_ENABLED','true');
     vi.stubEnv('VITE_PELECARD_PHYSICAL_ENABLED','true');
     vi.stubEnv('VITE_PELECARD_PHYSICAL_DIRECT_ENABLED','true');
-    state.productSite='טבריה';
-    render(<CashRegister/>);await addVerifiedProduct();
+    state.devices.push({registerNumber:'006',workstationCode:'ACRE_CAFE',model:'CT20',label:'Cafe',accountingSite:'קפה אקסטרים'});
+    localStorage.setItem('pelecard.physicalWorkstation.v1','ACRE_CAFE');
+    state.direct.mockResolvedValue({state:'reserved',route:'direct',registerNumber:'006',amountMinor:200});
+    render(<CashRegister/>);fireEvent.click(await screen.findByText('add service'));
+    await addVerifiedProduct();
     fireEvent.click(screen.getByText('checkout'));
-    await waitFor(()=>expect(state.availability).toHaveBeenCalled());
-    expect(screen.queryByText('Physical')).not.toBeInTheDocument();
-    expect(screen.getByText('Pelecard')).toBeEnabled();
+    const physical=await screen.findByText('Physical');
+    await waitFor(()=>expect(physical).toBeEnabled());
+    fireEvent.click(physical);
+    await waitFor(()=>expect(state.direct).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({
+      workstationCode:'ACRE_CAFE',cart:expect.objectContaining({site:'קפה אקסטרים',lines:[
+        {kind:'service',id:'22222222-2222-4222-8222-222222222222',qty:1},{kind:'product',id:productId,qty:1}]})})));
+    expect(screen.getByText('Pelecard')).toBeDisabled();
   });
   test('rejects direct UI invocation of unverified general-customer credit',async()=>{
     render(<CashRegister/>);await addVerifiedProduct();
