@@ -92,4 +92,17 @@ try {
   assert.equal((await db.query("select posting_enabled from rivhit_journal_control")).rows[0].posting_enabled,false);
   assert.equal((await db.query("select count(*)::int as n from rivhit_journal_entries where status='reserved'")).rows[0].n,1);
   console.log('PASS: unarmed and expired blocked, role enforced, direct reservation blocked, exactly one scoped claim, global flag off');
+  await db.exec(await readFile(new URL('../../supabase/migrations/202612100003_rivhit_daily_provider_references.sql',import.meta.url),'utf8'));
+  const allocate = async entry => (await db.query(
+    'select allocate_rivhit_daily_provider_reference($1) as ref',[entry])).rows[0].ref;
+  assert.equal(await allocate(currentEntry), null);
+  await db.exec("SELECT set_config('app.test_posting_open','true',false)");
+  assert.equal(await allocate(oldEntry), null);
+  await db.exec("UPDATE rivhit_daily_journal_batches SET posting_day=(clock_timestamp() AT TIME ZONE 'Asia/Jerusalem')::date");
+  assert.equal(await allocate(currentEntry),800000);
+  assert.equal(await allocate(currentEntry),800000);
+  assert.equal(await allocate(oldEntry),800001);
+  await db.exec("SELECT set_config('app.role','authenticated',false)");
+  await assert.rejects(allocate(currentEntry),/service_role_required/);
+  console.log('PASS: daily references are unique, idempotent, current-day only and allocated only by the worker');
 } finally { await db.close(); }
