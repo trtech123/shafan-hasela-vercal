@@ -4,22 +4,30 @@ import { SupabaseRivhitJournalStore } from "../_shared/rivhit-journal/repository
 import { runPilot } from "./handler.ts";
 
 const url = Deno.env.get("SUPABASE_URL") ?? "";
-const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 const token = Deno.env.get("RIVHIT_API_TOKEN") ?? "";
-const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
-const store = new SupabaseRivhitJournalStore(db);
 const json = (status: number, result: string) => Response.json({ result }, {
   status, headers: { "Cache-Control": "no-store" },
 });
 
 Deno.serve(async req => {
   if (req.method !== "POST") return json(405, "method_not_allowed");
-  if (!key || req.headers.get("Authorization") !== `Bearer ${key}`)
+  const authorization = req.headers.get("Authorization");
+  if (!url || !anonKey || !authorization?.startsWith("Bearer "))
     return json(401, "authentication_required");
+  const db = createClient(url, anonKey, {
+    global: { headers: { Authorization: authorization } },
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  // Both the Edge gateway and PostgREST validate the caller token. This
+  // read-only RPC is granted only to service_role and checks auth.role().
+  const { error: unauthorized } = await db.rpc("rivhit_journal_overdue_counts");
+  if (unauthorized) return json(401, "authentication_required");
   const body = await req.text();
   if (body === '{"operation":"probe"}') return json(200, "non_sending_probe");
   if (body !== '{"operation":"run"}') return json(400, "invalid_request");
   if (!token) return json(503, "provider_configuration_missing");
+  const store = new SupabaseRivhitJournalStore(db);
   const provider = new RivhitClient({ apiToken: token, timeoutMs: 12_000 });
   let deadline = 0;
   try {
